@@ -3912,3 +3912,11 @@ body.experience .divider::after {
 @media screen and (max-width: 736px) {
 	body.experience #main .divider img.logo { max-width: 60%; }
 }
+
+/* === Homepage intro (above the tiles) matches the Experience page === */
+body.home #main .inner > header { background: rgba(10, 12, 10, 0.82); padding: 2em 2.5em; border-radius: 10px; margin-bottom: 2.5em; }
+body.home #main .inner > header p { color: #d9dde3; font-weight: 400; }
+body.home #main .inner > header h3 { color: #7CFC00; }
+@media screen and (max-width: 736px) {
+	body.home #main .inner > header { padding: 1.25em 1em; }
+}
