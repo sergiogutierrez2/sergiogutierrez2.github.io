@@ -3892,3 +3892,23 @@ body.experience #main p em { color: #9aa3ad; }
 @media screen and (max-width: 736px) {
 	body.experience #main .inner { padding: 1.25em 1em; }
 }
+
+/* Experience page: company logos as circuit-trace dividers */
+body.experience .divider { display: flex; align-items: center; gap: 1em; margin: 2.5em 0 1.5em; }
+body.experience .divider img.logo { width: auto; max-width: 300px; flex: 0 1 auto; min-width: 0; margin: 0; }
+body.experience .divider::before,
+body.experience .divider::after {
+	content: ""; flex: 1; height: 14px; min-width: 24px;
+	filter: drop-shadow(0 0 4px #7CFC00);
+}
+body.experience .divider::before {
+	background: radial-gradient(circle, #7CFC00 0 5px, transparent 6px) right center / 14px 14px no-repeat,
+	            linear-gradient(to right, transparent, #7CFC00 25%) left center / calc(100% - 14px) 2px no-repeat;
+}
+body.experience .divider::after {
+	background: radial-gradient(circle, #7CFC00 0 5px, transparent 6px) left center / 14px 14px no-repeat,
+	            linear-gradient(to left, transparent, #7CFC00 25%) right center / calc(100% - 14px) 2px no-repeat;
+}
+@media screen and (max-width: 736px) {
+	body.experience #main .divider img.logo { max-width: 60%; }
+}
