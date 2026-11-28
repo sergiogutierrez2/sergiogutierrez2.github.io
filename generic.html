@@ -1,7 +1,7 @@
 <!DOCTYPE HTML>
 <html>
 	<head>
-		<title>Background and Formation | Sergio Gutierrez</title>
+		<title>Experience &amp; Education | Sergio Gutierrez</title>
 		<link rel="icon" type="image/svg+xml" href="favicon.svg" />
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -31,23 +31,24 @@
 						<h2>Menu</h2>
 						<ul>
 							<li><a href="index.html">Home</a></li>
-							<li><a href="generic.html">Background and Formation</a></li>
+							<li><a href="generic.html">Experience &amp; Education</a></li>
 						</ul>
 					</nav>
 
 				<!-- Main -->
 					<div id="main">
 						<div class="inner">
-							<h1>Background and Formation</h1>
+							<h1>Experience &amp; Education</h1>
 						<!--	<iframe width="1280" height="720" src="https://www.youtube.com/embed/n35DntPVEo8">  -->
 							<iframe width="1280" height="720" src="https://www.youtube.com/embed/Dbd63lMLwsU">
 							</iframe>
-							<p>In 2014, I enrolled at De Anza College, located in Cupertino, California. This is where I began my career in Computer Science. From 2014 to 2019, I took nearly all the programming classes offered by the school. This included 3 courses in C++, 2 courses in Java, 1 in javascript, 1 in HTML/CSS, 1 in Assembly, and 2 in Linux/Unix. At De Anza, I obtained a liberal Arts-Science, Math and Engineering Associate's degree. I wasn't actually pursuing this, I simply obtained it by completing the courses I needed to transfer to San Jose State University.</p>
-							<p>In 2019, I transferred to San Jose State University to finish my Computer Science degree. The Upper division courses gave me experience working in Agile environments developing software. At SJSU, I took 1 course in PHP, 1 in javascript, 5 in Java (including android development), 2 in C++, 1 in C, 1 in C# (which included a project in Unity), and one course that included Haskell, Prolog and Scheme. I also took courses in relational databases, where I learned MySQL and SQLite. I graduated in August 2021.</p>
+							<p style="text-align:center"><em>Video: my B.S. in Computer Science from San Jos&eacute; State University.</em></p>
+							<p style="text-align:center">Jump to: <a href="#supermicro" style="color: rgb(10, 248, 105);">Supermicro</a> &middot; <a href="#smartbear" style="color: rgb(10, 248, 105);">SmartBear</a> &middot; <a href="#amazon" style="color: rgb(10, 248, 105);">Amazon</a> &middot; <a href="#cdk" style="color: rgb(10, 248, 105);">CDK Global</a> &middot; <a href="#automation-anywhere" style="color: rgb(10, 248, 105);">Automation Anywhere</a> &middot; <a href="#ombudsman" style="color: rgb(10, 248, 105);">Maine LTC Ombudsman</a> &middot; <a href="#ibm" style="color: rgb(10, 248, 105);">IBM</a> &middot; <a href="#education" style="color: rgb(10, 248, 105);">Education</a></p>
 
 							<h2>Work Experience</h2>
 
 							<!-- ===== Supermicro ===== -->
+							<div id="supermicro"></div>
 							<img src="images/SuperMicro Computer.png" width="280" height="300" class="centerThree logo">
 							<br>
 							<img src="images/Supermicrobadge.jpg" width="100" height="600" class="centerTwo badge">
@@ -56,12 +57,15 @@
 							<p><em>San Jose, CA &middot; November 2024 &ndash; Present &middot; Full-time</em></p>
 							<p>Customer-facing systems engineer for enterprise and AI/HPC deployments, working on site at customer data centers including Intel, Qualcomm, CoreWeave, Hot Aisle, and xAI.</p>
 							<ul class="job">
-								<li><strong>PXE diagnostics server for Intel (Santa Clara, CA):</strong> Led the design and build of a PXE server for Intel's test rack, allowing technicians and engineers to boot and test systems removed from production due to hardware failures. The server handles up to 200 concurrent DHCP leases, installs CentOS, Ubuntu, and SLES 15, and runs Mprime, Memtester, StorCLI, SAS3IRCU, and stressapptest to isolate failing CPUs, DIMMs, drives, and RAID controllers. Supports Supermicro X11, X12, and X13 platforms, MicroBlade, and SuperBlade in UEFI and Legacy boot modes (X11 in Legacy only), with Bash and Python scripts automating the test workflow. Delivered over three months.</li>
+								<li><strong>PXE diagnostics server for Intel (Santa Clara, CA):</strong> Led the design and build of a PXE server for Intel's test rack, allowing technicians and engineers to boot and test systems removed from production due to hardware failures. The server handles up to 200 concurrent DHCP leases, installs CentOS, Ubuntu, and SLES 15, and runs Mprime, Memtester, StorCLI, SAS3IRCU, and stressapptest to isolate failing CPUs, DIMMs, drives, and RAID controllers. Supports Supermicro X11, X12, and X13 platforms, MicroBlade, and SuperBlade in UEFI and Legacy boot modes (X11 in Legacy only), with Bash and Python scripts automating the test workflow. Delivered over three months. Related write-up: <a href="linuxOne.html" style="color: rgb(10, 248, 105);">Intel PXE Network Configuration</a>.</li>
 								<li><strong>PXE boot infrastructure for xAI (Memphis, TN):</strong> Designed, deployed, and maintained a Linux-based PXE environment using DHCP, TFTP, dnsmasq, iPXE, and NFS to automate operating system provisioning and hardware diagnostics across enterprise server platforms. Integrated CPU, memory, storage, and RAID validation tools; NVIDIA GB300 systems used this server to run field diagnostics.</li>
 								<li><strong>GB300 NVL72 firmware automation:</strong> Developed and executed firmware update and validation workflows for BMC, BIOS, CPLD, and compute firmware across 350+ compute nodes using Redfish and Python, supporting GPU diagnostics and firmware compliance with engineering change orders (ECOs).</li>
 								<li><strong>Fleet firmware upgrades:</strong> Updated BMC, BIOS, CPLD, FRU, DMI, and Golden Image firmware on hundreds to thousands of systems for Intel, Qualcomm, and CoreWeave using Supermicro SAA, SUM, Redfish scripts, and BMC web interfaces. Validated upgrade and downgrade sequencing, version verification, power-cycle requirements, and post-update system health.</li>
-								<li><strong>GPU field diagnostics images:</strong> Built and cloned OS images that run NVIDIA FieldDiag/PartnerDiag and AMD AGFHC to stress-test GPUs, GPU memory, NVLink, NVSwitch, GPU interconnects, and power on NVIDIA L40S, A100, H100, H200, GB200, and PCIe GPUs, as well as AMD MI300 and MI325 OAMs.</li>
+								<li><strong>GPU field diagnostics images:</strong> Built and cloned OS images that run NVIDIA FieldDiag/PartnerDiag and AMD AGFHC to stress-test GPUs, GPU memory, NVLink, NVSwitch, GPU interconnects, and power on NVIDIA L40S, A100, H100, H200, GB200, and PCIe GPUs, as well as AMD MI300 and MI325 OAMs. Related write-ups: <a href="linuxtwo.html" style="color: rgb(10, 248, 105);">Trimming an AMD-based OS Image</a> and <a href="linuxthree.html" style="color: rgb(10, 248, 105);">Image Cloning Task</a>.</li>
 								<li><strong>Infrastructure monitoring and incident automation:</strong> Engineered a centralized monitoring solution integrating Prometheus, Grafana, Loki, SNMP, Redfish, syslog, and Ansible. A single monitoring node collects hardware events by push (syslog) and pull (SNMP and Redfish), with Ansible provisioning syslog on all target nodes. Automated hardware identification, telemetry collection, dashboards, and ServiceNow incident creation to improve visibility and speed up troubleshooting.</li>
+								<li><strong>Rack-level validation and burn-in:</strong> Executed L11 rack-level validation and burn-in testing with Supermicro's rBurn framework on deployed GPU compute racks, running hardware diagnostics across every node and component, including GPUs, to verify functionality and reliability.</li>
+								<li><strong>Cluster metadata collection with Ansible:</strong> Collected architecture, CPU memory, disk usage, hostname, kernel, OS release, and process data from an 80-node cluster of bare-metal servers and virtual machines. Write-up: <a href="ansibleOne.html" style="color: rgb(10, 248, 105);">Ansible Metadata Collector</a>.</li>
+								<li><strong>Server inventory automation with Python:</strong> Built a two-script pipeline that turns a raw, multi-row server export into a clean one-row-per-server inventory spreadsheet with model, BMC account fields, and MAC addresses. Write-up: <a href="pythonOne.html" style="color: rgb(10, 248, 105);">Supermicro Server Inventory Extraction Pipeline</a>.</li>
 								<li><strong>Hardware troubleshooting:</strong> Diagnosed and repaired X11, X12, and X13 servers and SuperBlade/MicroBlade systems, replacing CPUs, DIMMs, motherboards, and other components, and validating repairs with stressapptest, Mprime, and memtest.</li>
 								<li><strong>Training and documentation:</strong> Trained data center contractors and created SOPs and presentations for troubleshooting customer systems; contributed to project meetings and presentations while meeting customer deadlines.</li>
 							</ul>
@@ -70,6 +74,7 @@
 							<br>
 
 							<!-- ===== SmartBear ===== -->
+							<div id="smartbear"></div>
 							<img src="images/SmartBear.png" width="280" height="300" class="centerThree logo">
 							<br>
 							<h3>Data Center Engineer &mdash; SmartBear Software, Inc.</h3>
@@ -89,6 +94,7 @@
 							<br>
 
 							<!-- ===== Amazon ===== -->
+							<div id="amazon"></div>
 							<img src="images/AMAZONlogo.png" width="280" height="300" class="centerThree logo">
 							<br>
 							<h3>Data Center Operations Tech Engineer III &mdash; Amazon</h3>
@@ -111,6 +117,7 @@
 							<br>
 
 							<!-- ===== CDK Global ===== -->
+							<div id="cdk"></div>
 							<img src="images/CDK.png" width="280" height="300" class="centerThree logo">
 							<br>
 							<h3>Software Developer Intern (Test Automation) &mdash; CDK Global</h3>
@@ -167,6 +174,7 @@
 							<br>
 
 							<!-- ===== Automation Anywhere ===== -->
+							<div id="automation-anywhere"></div>
 							<img src="images/AutomationAnywhere.png" width="280" height="300" class="centerThree logo">
 							<br>
 							<h3>Software Engineer Intern &mdash; Automation Anywhere</h3>
@@ -184,6 +192,7 @@
 							<br>
 
 							<!-- ===== Maine Long-Term Care Ombudsman Program ===== -->
+							<div id="ombudsman"></div>
 							<img src="images/ombudsmanlogo.png" width="280" height="300" class="centerThree logo">
 							<br>
 							<h3>Web Application Developer &mdash; Maine Long-Term Care Ombudsman Program</h3>
@@ -200,6 +209,7 @@
 							<br>
 
 							<!-- ===== IBM ===== -->
+							<div id="ibm"></div>
 							<img src="images/IBM.png" width="280" height="300" class="centerThree logo">
 							<br>
 							<h3>Data Center Specialist Engineer &mdash; IBM</h3>
@@ -218,6 +228,16 @@
 							<img src="images/ibm7.png" class="centerThree">
 							<br>
 							<img src="images/IBMpic.png" width="400" height="400" class="centerThree">
+							<br>
+
+
+							<!-- ===== Education ===== -->
+							<h2 id="education">Education</h2>
+							<ul class="job">
+								<li><strong>B.S., Computer Science</strong> &mdash; San Jos&eacute; State University &middot; August 2021 &middot; GPA 3.76. Upper-division coursework in Agile team software development, Java (including Android), C++, C, C# (including a Unity project), PHP, JavaScript, relational databases (MySQL, SQLite), and programming paradigms (Haskell, Prolog, Scheme).</li>
+								<li><strong>Graduate coursework, M.S. Computer Science</strong> &mdash; San Jos&eacute; State University &middot; one year completed.</li>
+								<li><strong>Associate degree, Liberal Arts (Science, Math &amp; Engineering)</strong> &mdash; De Anza College, Cupertino, CA &middot; 2014&ndash;2019. Coursework in C++, Java, JavaScript, HTML/CSS, Assembly, and Linux/Unix before transferring to San Jos&eacute; State University.</li>
+							</ul>
 							<br>
 
 								<p>To end my background, the following slideshow features certificates of courses I completed in fall of 2021, from Udemy, sponsored by IBM (they encouraged me to get those certifications). Here they are:</p>	
