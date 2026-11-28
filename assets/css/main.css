@@ -3877,3 +3877,4 @@ img {vertical-align: middle;}
 /* === Responsive fixes (custom) === */
 #main img { max-width: 100%; height: auto; }
 #main iframe { max-width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.job li { color: #ffffff; font-weight: 700; margin-bottom: 0.6em; }
