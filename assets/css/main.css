@@ -3920,3 +3920,8 @@ body.home #main .inner > header h3 { color: #7CFC00; }
 @media screen and (max-width: 736px) {
 	body.home #main .inner > header { padding: 1.25em 1em; }
 }
+/* Wide, short logos (Amazon, Ombudsman) display a bit larger */
+body.experience #main .divider img.logo.logo-wide { max-width: 460px; }
+@media screen and (max-width: 736px) {
+	body.experience #main .divider img.logo.logo-wide { max-width: 70%; }
+}
