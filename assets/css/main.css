@@ -3880,3 +3880,15 @@ img {vertical-align: middle;}
 .job li { color: #ffffff; font-weight: 700; margin-bottom: 0.6em; }
 #main img.logo { max-width: 350px; }
 #main img.badge { max-width: 250px; }
+
+/* === Experience & Education page only (body.experience) === */
+body.experience #main .inner { background: rgba(10, 12, 10, 0.82); padding: 2em 2.5em; border-radius: 10px; }
+body.experience #main p,
+body.experience #main .job li { color: #d9dde3; font-weight: 400; }
+body.experience #main .job li strong,
+body.experience #main h3 { color: #7CFC00; }
+body.experience #main .job li strong { font-weight: 700; }
+body.experience #main p em { color: #9aa3ad; }
+@media screen and (max-width: 736px) {
+	body.experience #main .inner { padding: 1.25em 1em; }
+}
