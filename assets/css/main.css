@@ -3873,3 +3873,7 @@ img {vertical-align: middle;}
   @media only screen and (max-width: 300px) {
 	.prevtwo, .nexttwo,.texttwo {font-size: 11px}
   }
+
+/* === Responsive fixes (custom) === */
+#main img { max-width: 100%; height: auto; }
+#main iframe { max-width: 100%; height: auto; aspect-ratio: 16 / 9; }
