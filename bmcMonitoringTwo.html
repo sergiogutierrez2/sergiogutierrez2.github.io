@@ -1,0 +1,128 @@
+<!DOCTYPE HTML>
+
+<html>
+	<head>
+		<title>Baremetal BMC Event Collection &amp; Monitoring, Part 2 | Sergio Gutierrez</title>
+		<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="stylesheet" href="assets/css/main.css" />
+		<noscript><link rel="stylesheet" href="assets/css/noscript.css" /></noscript>
+	</head>
+	<body class="is-preload">
+		<!-- Wrapper -->
+			<div id="wrapper">
+
+				<!-- Header -->
+					<header id="header">
+						<div class="inner">
+
+							<!-- Nav -->
+								<nav>
+									<ul>
+										<li><a href="#menu">Menu</a></li>
+									</ul>
+								</nav>
+
+						</div>
+					</header>
+
+				<!-- Menu -->
+					<nav id="menu">
+						<h2>Menu</h2>
+						<ul>
+							<li><a href="index.html">Home</a></li>
+							<li><a href="generic.html">Work Experience &amp; Education</a></li>
+						</ul>
+					</nav>
+
+				<!-- Main -->
+					<div id="main">
+						<div class="inner">
+							<h1>Baremetal BMC Event Collection &amp; Monitoring &mdash; Part 2</h1>
+							<p><a href="bmcMonitoringOne.html" style="color: aquamarine;">Part 1</a> delivers every hardware event from every BMC to one monitoring node as structured JSON. That solves collection but creates a new problem: a single overheating server can log dozens of events in minutes, while logins, remote-console sessions, and configuration changes add constant noise. Part 2 is the ticketing engine that turns that stream into <strong>one ServiceNow incident per real problem</strong>, adds later events to the open incident instead of opening duplicates, and runs unattended as a service. The code is on GitHub here:<br><a href="https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part2" style="color: aquamarine;">https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part2</a></p>
+							<br>
+
+							<h2>Pipeline</h2>
+							<img src="images/bm2Pipeline.png" style="width:100%" class="center" alt="Pipeline: BMC events, classify, correlate, decide, build, ServiceNow, with the ticket worker and MySQL state store">
+							<br>
+
+							<h2>1. Classify</h2>
+							<p>Each event's severity is normalized (crit, err, warn, info) and its message is matched against known BMC patterns. The result is a category (thermal, power, storage, auth, remote console, config, BMC), a specific problem name, and an action hint: <em>ticket</em>, <em>correlate</em>, or <em>ignore</em>. Anything unrecognized still falls back to its severity, so an unknown critical event is never silently dropped.</p>
+							<img src="images/bm2Classify.png" style="width:100%" class="center" alt="classify_event in classifier.py">
+							<br>
+
+							<h2>2. Correlate</h2>
+							<p>Events are grouped by server and category, using the serial number from Part 1 (falling back to IP address, then hostname). Each category has its own time window: thermal events within 2 hours belong to the same incident, power and BMC events within a day, and logins or configuration changes within a week. The incident tracks its event count, first and last seen times, highest severity, and every problem observed.</p>
+							<img src="images/bm2Correlate.png" style="width:100%" class="center" alt="Severity ranks and per-category incident windows in correlator.py">
+							<br>
+
+							<h2>3. Decide</h2>
+							<p>A small, readable rule set decides what happens to each incident: critical thermal problems and any critical or error event marked for ticketing create a ticket; known operational noise is ignored; power events and anything ambiguous are flagged for human review.</p>
+							<img src="images/bm2Rules.png" style="width:100%" class="center" alt="decide_incident_action in rules.py">
+							<br>
+
+							<h2>4. Build the ticket</h2>
+							<p>Ticket candidates get a priority (critical thermal is P1, other critical events P2, errors P3, everything else P4), a one-line summary, a full description, and the most recent events as a log section, so a technician can act without opening the raw logs.</p>
+							<img src="images/bm2Builder.png" style="width:100%" class="center" alt="map_priority and build_ticket_payload in ticket_builder.py">
+							<br>
+
+							<h2>5. File it in ServiceNow</h2>
+							<p>The adapter maps the payload onto a ServiceNow incident through the REST Table API: priority becomes impact and urgency, the category becomes the subcategory, and custom fields carry the serial number, correlation key, event count, and log section. Updates to an existing incident are sent as work notes.</p>
+							<img src="images/bm2ServiceNow.png" style="width:100%" class="center" alt="build_incident_body in servicenow_adapter.py">
+							<br>
+
+							<h2>Example run</h2>
+							<p>Six events from the lab in Part 1 (three CPU temperature events on one blade, plus a web login, a remote-console session, and a power-reset configuration message), run through the real classifier, correlator, rules, ticket builder, and ServiceNow mapping. The three thermal events become a single P1 incident, the login and console session are ignored, and the power event is flagged for review:</p>
+							<img src="images/bm2Demo.png" style="width:100%" class="center" alt="Output of demo_run.py showing classification, correlation, decisions, ticket payload and ServiceNow incident body">
+							<br>
+
+							<h2>Running unattended</h2>
+							<p>In the final version, <em>ticket_worker.py</em> runs as a systemd service and checks for new events every 5 seconds. Each event is hashed and recorded in MySQL, so restarting the service never creates duplicate tickets, and a one-time <em>--bootstrap-now</em> flag lets it start fresh without ticketing old history. For every actionable event it checks whether an incident for that server and category is still open within its time window: if so, the event is added as a work note; if not, a new incident is created with the next sequence number (for example <em>S1234512345:thermal#2</em>).</p>
+							<img src="images/bm2Worker.png" style="width:100%" class="center" alt="should_open_new_incident and process_event in ticket_worker.py">
+							<br>
+							<p>The MySQL state store keeps processed events, open incidents, and a full ticket history:</p>
+							<img src="images/bm2Schema.png" style="width:100%" class="center" alt="schema.sql tables">
+							<br>
+
+							<h2>What Part 2 proves</h2>
+							<ul class="job">
+								<li>A noisy stream of BMC events becomes one actionable incident per real hardware problem, with the right priority.</li>
+								<li>Repeat events update the open incident instead of creating duplicates.</li>
+								<li>Routine activity such as logins, console sessions, and configuration changes never reaches the ticket queue.</li>
+								<li>The engine runs unattended, survives restarts without double-ticketing, and keeps an auditable history in MySQL.</li>
+							</ul>
+							<p>Back to <a href="bmcMonitoringOne.html" style="color: aquamarine;">Part 1 &mdash; event collection, Ansible, SNMP, and Prometheus/Grafana</a>.</p>
+						</div>
+					</div>
+
+				<!-- Footer -->
+				<footer id="footer">
+					<div class="inner">
+						<section>
+						</section>
+						<section>
+							<h2>Follow</h2>
+							<ul class="icons">
+								<li><a href="https://www.linkedin.com/in/sergio-gutierrez-w/" class="icon brands style2 fa-linkedin"><span class="label">LinkedIn</span></a></li>
+								<li><a href="https://github.com/sergiogutierrez2" class="icon brands style2 fa-github"><span class="label">gitHub</span></a></li>
+							</ul>
+						</section>
+						<ul class="copyright">
+							<li>&copy; All rights reserved</li>
+						</ul>
+					</div>
+				</footer>
+
+			</div>
+
+		<!-- Scripts -->
+			<script src="assets/js/jquery.min.js"></script>
+			<script src="assets/js/browser.min.js"></script>
+			<script src="assets/js/breakpoints.min.js"></script>
+			<script src="assets/js/sliders.js"></script>
+			<script src="assets/js/util.js"></script>
+			<script src="assets/js/main.js"></script>
+
+	</body>
+</html>

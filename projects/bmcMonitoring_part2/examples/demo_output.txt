@@ -1,0 +1,32 @@
+=== STEP 1: CLASSIFY ===
+03:19:15  S1234512345  CRITICAL thermal        cpu_overheat                 hint=ticket
+03:24:41  S1234512345  INFO     thermal        cpu_throttling               hint=correlate
+03:25:01  S1234512345  CRITICAL thermal        cpu_overheat_nonrecoverable  hint=ticket
+03:30:12  S1234512345  INFO     auth           web_login_success            hint=ignore
+03:31:40  S1234512346  INFO     remote_console ikvm_launch                  hint=ignore
+03:33:05  S1234512346  INFO     power          power_event                  hint=correlate
+
+=== STEP 2-3: CORRELATE + DECIDE ===
+S1234512345:thermal#1              events=3  highest=CRITICAL -> CREATE_TICKET
+S1234512345:auth#1                 events=1  highest=INFO     -> IGNORE
+S1234512346:remote_console#1       events=1  highest=INFO     -> IGNORE
+S1234512346:power#1                events=1  highest=INFO     -> REVIEW
+
+=== STEP 4: TICKET PAYLOAD (ticket_builder.py) ===
+priority: P1
+summary:  CRITICAL thermal incident on S1234512345 (cpu_overheat, cpu_throttling, cpu_overheat_nonrecoverable)
+Recent Events:
+- 2025-12-30T03:19:15+00:00 | CRITICAL | cpu_overheat | Health EventLog | 2025/12/30 03:19:15 | 172.31.47.226 | Critical | Upper Critical - going high - Assertion | Temperature(CPU1 VRM1 Temp)
+- 2025-12-30T03:24:41+00:00 | INFO | cpu_throttling | Health EventLog | 2025/12/30 03:24:41 | 172.31.47.226 | Information | Processor automatically throttled - Assertion | Processor(CPU2 Temp)
+- 2025-12-30T03:25:01+00:00 | CRITICAL | cpu_overheat_nonrecoverable | Health EventLog | 2025/12/30 03:25:01 | 172.31.47.226 | Critical | Upper Non-Recoverable - going high - Assertion | Temperature(CPU1 VRM1 Temp)
+
+=== STEP 5: SERVICENOW INCIDENT BODY (servicenow_adapter.py) ===
+short_description   = CRITICAL thermal incident on S1234512345 (cpu_overheat, cpu_throttling, cpu_overheat_nonrecoverable)
+category            = hardware
+subcategory         = thermal
+impact              = 1
+urgency             = 1
+u_correlation_key   = S1234512345:thermal#1
+u_host_id           = S1234512345
+u_event_count       = 3
+u_highest_severity  = CRITICAL

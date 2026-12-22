@@ -40,7 +40,7 @@
 					<div id="main">
 						<div class="inner">
 							<h1>Baremetal BMC Event Collection &amp; Monitoring &mdash; Part 1</h1>
-							<p>Out-of-band hardware monitoring for bare-metal servers that uses only their BMCs (Baseboard Management Controllers), with nothing installed on the servers' operating systems. Part 1 covers how hardware events and health data get from every BMC to one central monitoring node: syslog collection, a Python event gateway, Ansible-driven configuration, SNMP reachability checks, and Prometheus/Grafana dashboards. <a href="SRSGP.html" style="color: aquamarine;">Part 2</a> turns those events into automatically filed ServiceNow incidents.</p>
+							<p>Out-of-band hardware monitoring for bare-metal servers that uses only their BMCs (Baseboard Management Controllers), with nothing installed on the servers' operating systems. Part 1 covers how hardware events and health data get from every BMC to one central monitoring node: syslog collection, a Python event gateway, Ansible-driven configuration, SNMP reachability checks, and Prometheus/Grafana dashboards. <a href="bmcMonitoringTwo.html" style="color: aquamarine;">Part 2</a> turns those events into automatically filed ServiceNow incidents.</p>
 							<p>I built this as a proof of concept in a three-blade lab and presented it internally. The lab was deliberately treated as a miniature of a 500+ node fleet: no single-host shortcuts, no hardcoded server names, and every step driven by an inventory, so scaling up means adding rows to the inventory and re-running the same playbooks. The scripts and configs are on GitHub here:<br><a href="https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part1" style="color: aquamarine;">https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part1</a></p>
 							<br>
 
@@ -116,7 +116,7 @@
 								<li>BMC configuration is inventory-driven with Ansible, so the same playbook covers 2 servers or 500.</li>
 								<li>Silent failures are caught by polling, and reachability is visible on a dashboard.</li>
 							</ul>
-							<p>Next: <a href="SRSGP.html" style="color: aquamarine;">Part 2 &mdash; automated incident ticketing with ServiceNow</a>.</p>
+							<p>Next: <a href="bmcMonitoringTwo.html" style="color: aquamarine;">Part 2 &mdash; automated incident ticketing with ServiceNow</a>.</p>
 						</div>
 					</div>
 

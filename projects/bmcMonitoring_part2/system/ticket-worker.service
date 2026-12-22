@@ -1,0 +1,16 @@
+[Unit]
+Description=BMC Ticket Worker
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=test1
+WorkingDirectory=/home/test1/baremetal-phase4
+EnvironmentFile=/etc/bmc-ticket-worker.env
+ExecStart=/home/test1/baremetal-phase4/venv/bin/python /home/test1/baremetal-phase4/ticket_worker.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
