@@ -40,6 +40,7 @@
 					<div id="main">
 						<div class="inner">
 							<h1>Baremetal BMC Event Collection &amp; Monitoring &mdash; Part 2</h1>
+							<p><em>For context, Part 1 (event collection, Ansible, SNMP, and Prometheus/Grafana) is found on the following link: <a href="SRSGP.html" style="color: aquamarine;">SNMP, Redfish, Syslog, Grafana and Prometheus Projects</a> (tile 4).</em></p>
 							<p><a href="bmcMonitoringOne.html" style="color: aquamarine;">Part 1</a> delivers every hardware event from every BMC to one monitoring node as structured JSON. That solves collection but creates a new problem: a single overheating server can log dozens of events in minutes, while logins, remote-console sessions, and configuration changes add constant noise. Part 2 is the ticketing engine that turns that stream into <strong>one ServiceNow incident per real problem</strong>, adds later events to the open incident instead of opening duplicates, and runs unattended as a service. The code is on GitHub here:<br><a href="https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part2" style="color: aquamarine;">https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part2</a></p>
 							<br>
 
