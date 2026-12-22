@@ -1,0 +1,411 @@
+---
+# provision_agents.yml
+#
+# Installs the three target-node agents for Pipeline B:
+#   - Node Exporter       (OS metrics -> Prometheus, port 9100)
+#   - smartctl_exporter    (SMART/NVMe disk health -> Prometheus, port 9633)
+#   - Promtail             (log shipping -> Loki)
+#
+# Run with:
+#   ansible-playbook -i inventory.ini provision_agents.yml
+#
+# IMPORTANT: loki_url below is a placeholder. Confirm the real Loki
+# endpoint before running this against real nodes, or Promtail will
+# start but fail to ship logs anywhere.
+#
+# 2026-09-04 UPDATE: smartctl_exporter now runs as an unprivileged
+# service user with CAP_SYS_RAWIO/CAP_SYS_ADMIN instead of root, plus a
+# udev rule granting that user's group read access to /dev/nvme*. This
+# matches a fix confirmed working against real hardware (node01,
+# 172.30.132.105): the exporter was reporting 0 devices / "Permission
+# denied" opening /dev/nvme0 even with the capabilities set, because
+# ambient capabilities alone don't override the device node's own
+# root-only (0600) permission bits -- the kernel checks standard Unix
+# permissions on open() before capabilities are evaluated for the ioctl.
+# The udev rule is what actually closes that gap; capabilities alone did
+# not. If validating this deployment, don't just check the service is
+# "active" and /metrics returns 200 -- confirm smartctl_device_* metrics
+# with real values are present (0 devices reported passes a shallow
+# health check but means SMART data isn't actually being collected).
+
+- name: Provision monitoring agents on target nodes
+  hosts: target_nodes
+  become: true
+
+  vars:
+    node_exporter_version: "1.8.2"
+    smartctl_exporter_version: "0.13.0"
+    promtail_version: "3.1.0"
+    loki_url: "http://172.31.45.152:3100/loki/api/v1/push"  # TODO: confirm real Loki endpoint
+
+    smartctl_exporter_user: smartctl_exporter
+    smartctl_exporter_group: smartctl_exporter
+    smartctl_exporter_capabilities:
+      - CAP_SYS_RAWIO
+      - CAP_SYS_ADMIN
+
+  tasks:
+
+    # ---------------------------------------------------------------
+    # Node Exporter
+    # ---------------------------------------------------------------
+    - name: "Node Exporter | create dedicated system user"
+      user:
+        name: node_exporter
+        shell: /usr/sbin/nologin
+        create_home: false
+        system: true
+
+    - name: "Node Exporter | check if already installed"
+      stat:
+        path: /usr/local/bin/node_exporter
+      register: node_exporter_bin
+
+    - name: "Node Exporter | report install status"
+      debug:
+        msg: >-
+          Node Exporter is
+          {{ 'ALREADY INSTALLED - skipping download/extract/install' if node_exporter_bin.stat.exists else 'NOT installed - installing now' }}
+
+    - name: "Node Exporter | download release tarball"
+      get_url:
+        url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        dest: "/tmp/node_exporter.tar.gz"
+        mode: "0644"
+      when: not node_exporter_bin.stat.exists
+
+    - name: "Node Exporter | extract tarball"
+      unarchive:
+        src: "/tmp/node_exporter.tar.gz"
+        dest: "/tmp"
+        remote_src: true
+      when: not node_exporter_bin.stat.exists
+
+    - name: "Node Exporter | install binary"
+      copy:
+        src: "/tmp/node_exporter-{{ node_exporter_version }}.linux-amd64/node_exporter"
+        dest: "/usr/local/bin/node_exporter"
+        owner: node_exporter
+        group: node_exporter
+        mode: "0755"
+        remote_src: true
+      when: not node_exporter_bin.stat.exists
+
+    - name: "Node Exporter | install systemd unit"
+      copy:
+        dest: /etc/systemd/system/node_exporter.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Node Exporter
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          User=node_exporter
+          Group=node_exporter
+          Type=simple
+          ExecStart=/usr/local/bin/node_exporter
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: "Node Exporter | enable and start"
+      systemd:
+        name: node_exporter
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    # ---------------------------------------------------------------
+    # SMART / NVMe Exporter
+    # ---------------------------------------------------------------
+    - name: "SMART Exporter | ensure smartmontools is installed (provides smartctl)"
+      apt:
+        name: smartmontools
+        state: present
+        update_cache: true
+
+    - name: "SMART Exporter | check if service account already exists"
+      command: "id -u {{ smartctl_exporter_user }}"
+      register: smartctl_exporter_user_check
+      changed_when: false
+      failed_when: false
+
+    - name: "SMART Exporter | create dedicated system group"
+      group:
+        name: "{{ smartctl_exporter_group }}"
+        system: true
+        state: present
+      when: smartctl_exporter_user_check.rc != 0
+
+    - name: "SMART Exporter | create dedicated system user"
+      # Runs unprivileged (not root) -- reading SMART/NVMe data needs
+      # direct raw disk access, granted via the capabilities below
+      # instead of full root. See the udev rule task further down: the
+      # capabilities alone are NOT sufficient, the device node's own
+      # permissions have to allow this user/group to open() it at all.
+      user:
+        name: "{{ smartctl_exporter_user }}"
+        group: "{{ smartctl_exporter_group }}"
+        shell: /usr/sbin/nologin
+        create_home: false
+        system: true
+      when: smartctl_exporter_user_check.rc != 0
+
+    - name: "SMART Exporter | check if already installed"
+      stat:
+        path: /usr/local/bin/smartctl_exporter
+      register: smartctl_exporter_bin
+
+    - name: "SMART Exporter | report install status"
+      debug:
+        msg: >-
+          SMART/NVMe Exporter is
+          {{ 'ALREADY INSTALLED - skipping download/extract/install' if smartctl_exporter_bin.stat.exists else 'NOT installed - installing now' }}
+
+    - name: "SMART Exporter | download release tarball"
+      get_url:
+        url: "https://github.com/prometheus-community/smartctl_exporter/releases/download/v{{ smartctl_exporter_version }}/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64.tar.gz"
+        dest: "/tmp/smartctl_exporter.tar.gz"
+        mode: "0644"
+      when: not smartctl_exporter_bin.stat.exists
+
+    - name: "SMART Exporter | extract tarball"
+      unarchive:
+        src: "/tmp/smartctl_exporter.tar.gz"
+        dest: "/tmp"
+        remote_src: true
+      when: not smartctl_exporter_bin.stat.exists
+
+    - name: "SMART Exporter | install binary"
+      copy:
+        src: "/tmp/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64/smartctl_exporter"
+        dest: "/usr/local/bin/smartctl_exporter"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+      when: not smartctl_exporter_bin.stat.exists
+
+    - name: "SMART Exporter | install systemd unit"
+      copy:
+        dest: /etc/systemd/system/smartctl_exporter.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=smartctl_exporter (SMART + NVMe health metrics for Prometheus)
+          Documentation=https://github.com/prometheus-community/smartctl_exporter
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=simple
+          User={{ smartctl_exporter_user }}
+          Group={{ smartctl_exporter_group }}
+          ExecStart=/usr/local/bin/smartctl_exporter \
+            --web.listen-address=0.0.0.0:9633 \
+            --smartctl.path=/usr/sbin/smartctl \
+            --smartctl.interval=120s \
+            --smartctl.rescan=120s
+          AmbientCapabilities={{ smartctl_exporter_capabilities | join(' ') }}
+          CapabilityBoundingSet={{ smartctl_exporter_capabilities | join(' ') }}
+          NoNewPrivileges=true
+          ProtectHome=true
+          ProtectSystem=strict
+          PrivateTmp=true
+          Restart=on-failure
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: restart smartctl_exporter
+
+    - name: "SMART Exporter | install udev rule granting NVMe device read access"
+      # This is the actual fix. Without it, /dev/nvme* stays owned
+      # root:root mode 0600 (kernel default) and the exporter's
+      # AmbientCapabilities above are never enough on their own --
+      # standard Unix permissions block open() before the capability
+      # check for the ioctl ever happens. Confirmed against real
+      # hardware: adding just the capabilities (no udev rule) left the
+      # exporter reporting 0 devices / "Permission denied"; adding this
+      # rule and re-triggering udev fixed it immediately, no other
+      # change needed.
+      copy:
+        dest: /etc/udev/rules.d/99-smartctl-nvme.rules
+        mode: "0644"
+        content: |
+          KERNEL=="nvme[0-9]", GROUP="{{ smartctl_exporter_group }}", MODE="0640"
+      register: smartctl_udev_rule
+
+    - name: "SMART Exporter | reload udev rules"
+      command: udevadm control --reload-rules
+      when: smartctl_udev_rule is changed
+
+    - name: "SMART Exporter | re-trigger udev for existing NVMe devices"
+      # Needed so already-present devices pick up the new rule
+      # immediately, rather than only on next hot-plug/reboot.
+      command: udevadm trigger --subsystem-match=nvme --action=add
+      when: smartctl_udev_rule is changed
+
+    - name: "SMART Exporter | enable and start"
+      systemd:
+        name: smartctl_exporter
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: "SMART Exporter | restart if the udev rule just changed"
+      # The exporter's internal metric registry can get stuck if it
+      # started before the device was accessible (its first scan found
+      # nothing, and some Prometheus client libraries won't re-register
+      # descriptors after that). Restarting after a udev rule change
+      # guarantees a clean first scan with the device already accessible.
+      systemd:
+        name: smartctl_exporter
+        state: restarted
+      when: smartctl_udev_rule is changed
+
+    - name: "SMART Exporter | verify real device data is present (not just service up)"
+      # Deliberately stronger than an 'is the service active' check --
+      # confirmed during troubleshooting that the service can report
+      # healthy/active with 0 real devices if it started before the
+      # device was accessible. Fail loudly here instead of silently
+      # shipping an exporter with no real data.
+      uri:
+        url: "http://127.0.0.1:9633/metrics"
+        return_content: true
+        status_code: 200
+      register: smartctl_metrics_check
+
+    - name: "SMART Exporter | fail clearly if no real device metrics are present"
+      fail:
+        msg: >-
+          [{{ inventory_hostname }}] smartctl_exporter is up and /metrics
+          responds, but no 'smartctl_device_temperature' metric was
+          found -- this means it still can't actually read the drive
+          (permission issue, wrong device path, or it started before
+          the udev rule applied). Check:
+          journalctl -u smartctl_exporter -n 50 --no-pager
+          and: ls -la /dev/nvme0
+      when: "'smartctl_device_temperature' not in smartctl_metrics_check.content"
+
+    # ---------------------------------------------------------------
+    # Promtail
+    # ---------------------------------------------------------------
+    - name: "Promtail | ensure unzip is installed (needed to extract the release archive)"
+      apt:
+        name: unzip
+        state: present
+        update_cache: true
+
+    - name: "Promtail | check if already installed"
+      stat:
+        path: /usr/local/bin/promtail
+      register: promtail_bin
+
+    - name: "Promtail | report install status"
+      debug:
+        msg: >-
+          Promtail is
+          {{ 'ALREADY INSTALLED - skipping download/extract/install' if promtail_bin.stat.exists else 'NOT installed - installing now' }}
+
+    - name: "Promtail | download release zip"
+      get_url:
+        url: "https://github.com/grafana/loki/releases/download/v{{ promtail_version }}/promtail-linux-amd64.zip"
+        dest: "/tmp/promtail.zip"
+        mode: "0644"
+      when: not promtail_bin.stat.exists
+
+    - name: "Promtail | extract zip"
+      unarchive:
+        src: "/tmp/promtail.zip"
+        dest: "/tmp"
+        remote_src: true
+      when: not promtail_bin.stat.exists
+
+    - name: "Promtail | install binary"
+      copy:
+        src: "/tmp/promtail-linux-amd64"
+        dest: "/usr/local/bin/promtail"
+        owner: root
+        group: root
+        mode: "0755"
+        remote_src: true
+      when: not promtail_bin.stat.exists
+
+    - name: "Promtail | create config directory"
+      file:
+        path: /etc/promtail
+        state: directory
+        mode: "0755"
+
+    - name: "Promtail | write config file"
+      copy:
+        dest: /etc/promtail/config.yml
+        mode: "0644"
+        content: |
+          server:
+            http_listen_port: 9080
+            grpc_listen_port: 0
+
+          positions:
+            filename: /tmp/positions.yaml
+
+          clients:
+            - url: {{ loki_url }}
+
+          scrape_configs:
+            - job_name: syslog
+              static_configs:
+                - targets:
+                    - localhost
+                  labels:
+                    job: syslog
+                    host: "{{ inventory_hostname }}"
+                    __path__: /var/log/syslog
+
+    - name: "Promtail | install systemd unit"
+      copy:
+        dest: /etc/systemd/system/promtail.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Promtail
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=simple
+          ExecStart=/usr/local/bin/promtail -config.file=/etc/promtail/config.yml
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: "Promtail | enable and start"
+      systemd:
+        name: promtail
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    # ---------------------------------------------------------------
+    # Firewall (only applies if ufw is active - harmless no-op otherwise)
+    # ---------------------------------------------------------------
+    - name: "Firewall | open exporter/agent ports"
+      ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop:
+        - "9100"   # Node Exporter
+        - "9633"   # SMART/NVMe Exporter
+        - "9080"   # Promtail
+      ignore_errors: true
+
+  handlers:
+    - name: restart smartctl_exporter
+      systemd:
+        name: smartctl_exporter
+        state: restarted
+        daemon_reload: true

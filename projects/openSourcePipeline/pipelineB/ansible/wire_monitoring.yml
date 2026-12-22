@@ -1,0 +1,92 @@
+---
+# wire_monitoring.yml
+#
+# Regenerates the Prometheus file_sd target files for the 'node' and
+# 'smartctl' jobs, based on whatever hosts are currently in inventory.ini's
+# [target_nodes] group.
+#
+# This does NOT touch prometheus.yml. That file was converted to point at
+# these generated files ONE TIME (see prometheus_yml_onetime_edit.txt) -
+# after that one-time change, Prometheus watches these JSON files on its
+# own and picks up changes automatically (default refresh: 30s). No
+# reload, no restart, ever, going forward.
+#
+# Run this any time inventory.ini changes (i.e. any time you've re-run
+# gen_inventory.py after updating the spreadsheet) to push the new node
+# list to Prometheus:
+#
+#   ansible-playbook -i inventory.ini wire_monitoring.yml
+#
+# Requires: the one-time prometheus.yml edit must already be done
+# (see prometheus_yml_onetime_edit.txt) or Prometheus won't be looking
+# at these files at all yet.
+
+- name: Wire target nodes into Prometheus via file_sd
+  hosts: 172.31.35.196
+  become: true
+
+  vars:
+    ansible_user: gpsg
+    ansible_password: "123456"
+    ansible_become_password: "123456"
+    ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+
+    file_sd_dir: /etc/prometheus/file_sd
+
+  tasks:
+
+    - name: "Report which nodes are being wired in"
+      debug:
+        msg: "Generating Prometheus targets for: {{ groups['target_nodes'] }}"
+
+    - name: "Ensure file_sd directory exists"
+      file:
+        path: "{{ file_sd_dir }}"
+        state: directory
+        owner: prometheus
+        group: prometheus
+        mode: "0755"
+
+    - name: "Write node_targets.json (Node Exporter, port 9100)"
+      copy:
+        dest: "{{ file_sd_dir }}/node_targets.json"
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+        content: |
+          [
+            {
+              "targets": [
+          {% for host in groups['target_nodes'] %}
+                "{{ hostvars[host].ansible_host }}:9100"{{ "," if not loop.last else "" }}
+          {% endfor %}
+              ],
+              "labels": {}
+            }
+          ]
+
+    - name: "Write smartctl_targets.json (SMART/NVMe Exporter, port 9633)"
+      copy:
+        dest: "{{ file_sd_dir }}/smartctl_targets.json"
+        owner: prometheus
+        group: prometheus
+        mode: "0644"
+        content: |
+          [
+            {
+              "targets": [
+          {% for host in groups['target_nodes'] %}
+                "{{ hostvars[host].ansible_host }}:9633"{{ "," if not loop.last else "" }}
+          {% endfor %}
+              ],
+              "labels": {}
+            }
+          ]
+
+    - name: "Report completion"
+      debug:
+        msg: >-
+          Done. Prometheus will pick up these targets automatically within
+          ~30 seconds - no reload needed. Verify at
+          http://172.31.35.196:9090/classic/targets under the 'node' and
+          'smartctl' jobs.

@@ -1,0 +1,16 @@
+# Applies to ALL BMC generation groups (bmc_x11, bmc_x12, bmc_gb300, etc.)
+# Syslog collector = Test Monitoring Node OS IP
+ansible_connection: local
+syslog_server_ip: "172.28.122.110"
+syslog_server_port: 514
+
+# NOTE: redfish_syslog_uri and the field key names (EnableSyslog, etc.)
+# are generation-specific and defined inside each playbook
+# (configure_bmc_syslog_x12.yml, configure_bmc_syslog_x11.yml, ...),
+# NOT here — different BMC generations use different Redfish paths.
+
+# TLS is usually self-signed on BMCs
+validate_certs: false
+
+# If a BMC is slow, bump this
+redfish_timeout: 20

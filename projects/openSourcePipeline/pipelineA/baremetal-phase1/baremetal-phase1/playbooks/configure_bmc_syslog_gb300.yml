@@ -1,0 +1,137 @@
+---
+# Configure BMC syslog forwarding on GB300-generation Supermicro trays.
+#
+# GB300 has TWO separate Redfish Managers on the same BMC IP:
+#   - BMC_0      : chassis/node-level BMC (fans, PDB, storage backplane, etc.)
+#   - HGX_BMC_0  : GPU baseboard controller (the actual GPU tray)
+#
+# Both are OpenBMC-based (NOT the Supermicro/ASPEED stack used by X11/X12),
+# and both expose syslog config the same way — confirmed against real
+# hardware (10.43.143.31) on 2026-08-31:
+#
+#   GET  /redfish/v1/Managers/<id>/NetworkProtocol ->
+#     Oem.Nvidia.Rsyslog: { Address, Port, State, TransportProtocol, Filter... }
+#
+# Key differences from X11/X12, confirmed by trial against live hardware:
+#   - PATCH target is NetworkProtocol itself, not a separate Syslog resource.
+#   - Body must be nested under Oem.Nvidia.Rsyslog.
+#   - Field names are Address / Port / State ("Enabled"/"Disabled") — NOT
+#     SyslogServer / SyslogPortNumber / EnableSyslog like X12.
+#   - TransportProtocol is READ-ONLY, fixed to "TCP" on this hardware.
+#     Sending it in the PATCH body causes a Base.1.18.1.PropertyUnknown
+#     error — do NOT include it.
+#   - Because of TCP-only, the monitoring node's rsyslog config
+#     (system/10-bmc.conf) needs an imtcp listener on port 514 alongside
+#     the existing imudp one used by X12 — already added.
+#
+- name: Configure BMC syslog forwarding via Redfish (GB300 — Oem/Nvidia/Rsyslog, both managers)
+  hosts: bmc_gb300
+  gather_facts: false
+  connection: local
+
+  vars:
+    gb300_managers:
+      - BMC_0
+      - HGX_BMC_0
+
+    redfish_base_url: "https://{{ ansible_host }}"
+
+  tasks:
+    - name: Show target info (sanity)
+      debug:
+        msg:
+          - "Target GB300 tray: {{ inventory_hostname }} ({{ ansible_host }})"
+          - "Managers to configure: {{ gb300_managers | join(', ') }}"
+          - "Will enforce State=Enabled, Address={{ syslog_server_ip }}, Port={{ syslog_server_port }} on each"
+
+    - name: Read current Rsyslog config (GET, before) — each manager
+      uri:
+        url: "{{ redfish_base_url }}/redfish/v1/Managers/{{ item }}/NetworkProtocol"
+        method: GET
+        user: "{{ bmc_user }}"
+        password: "{{ bmc_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ validate_certs | default(false) }}"
+        return_content: true
+        timeout: "{{ redfish_timeout | default(20) }}"
+        status_code: 200
+      loop: "{{ gb300_managers }}"
+      register: rsyslog_get_before
+      delegate_to: localhost
+
+    - name: Print current settings (before) — each manager
+      debug:
+        msg:
+          - "[{{ item.item }}] Before State: {{ item.json.Oem.Nvidia.Rsyslog.State | default('MISSING') }}"
+          - "[{{ item.item }}] Before Address: {{ item.json.Oem.Nvidia.Rsyslog.Address | default('MISSING') }}"
+          - "[{{ item.item }}] Before Port:   {{ item.json.Oem.Nvidia.Rsyslog.Port | default('MISSING') }}"
+      loop: "{{ rsyslog_get_before.results }}"
+
+    - name: Build Rsyslog PATCH body (native types — Port must be a real integer, not a string)
+      set_fact:
+        rsyslog_patch_body: "{{ {
+          'Oem': {
+            'Nvidia': {
+              'Rsyslog': {
+                'Address': syslog_server_ip,
+                'Port': (syslog_server_port | int),
+                'State': 'Enabled'
+              }
+            }
+          }
+        } }}"
+
+    - name: Enforce Rsyslog settings (PATCH) — each manager
+      # NOTE: TransportProtocol is deliberately NOT included — it's
+      # read-only on this hardware and the BMC rejects the whole request
+      # if it's present (Base.1.18.1.PropertyUnknown).
+      uri:
+        url: "{{ redfish_base_url }}/redfish/v1/Managers/{{ item }}/NetworkProtocol"
+        method: PATCH
+        user: "{{ bmc_user }}"
+        password: "{{ bmc_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ validate_certs | default(false) }}"
+        body_format: json
+        body: "{{ rsyslog_patch_body }}"
+        timeout: "{{ redfish_timeout | default(20) }}"
+        status_code:
+          - 200
+          - 204
+      loop: "{{ gb300_managers }}"
+      register: rsyslog_patch
+      delegate_to: localhost
+
+    - name: Read Rsyslog config again (GET, after) — each manager
+      uri:
+        url: "{{ redfish_base_url }}/redfish/v1/Managers/{{ item }}/NetworkProtocol"
+        method: GET
+        user: "{{ bmc_user }}"
+        password: "{{ bmc_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ validate_certs | default(false) }}"
+        return_content: true
+        timeout: "{{ redfish_timeout | default(20) }}"
+        status_code: 200
+      loop: "{{ gb300_managers }}"
+      register: rsyslog_get_after
+      delegate_to: localhost
+
+    - name: Print enforced settings (after) — each manager
+      debug:
+        msg:
+          - "[{{ item.item }}] After State: {{ item.json.Oem.Nvidia.Rsyslog.State | default('MISSING') }}"
+          - "[{{ item.item }}] After Address: {{ item.json.Oem.Nvidia.Rsyslog.Address | default('MISSING') }}"
+          - "[{{ item.item }}] After Port:   {{ item.json.Oem.Nvidia.Rsyslog.Port | default('MISSING') }}"
+          - "[{{ item.item }}] TransportProtocol (read-only, informational): {{ item.json.Oem.Nvidia.Rsyslog.TransportProtocol | default('MISSING') }}"
+      loop: "{{ rsyslog_get_after.results }}"
+
+    - name: Assert the config is correct — each manager
+      assert:
+        that:
+          - (item.json.Oem.Nvidia.Rsyslog.State | default('')) == "Enabled"
+          - (item.json.Oem.Nvidia.Rsyslog.Address | default('')) == syslog_server_ip
+          - (item.json.Oem.Nvidia.Rsyslog.Port | default(-1) | int) == (syslog_server_port | int)
+        fail_msg: "[{{ item.item }}] GB300 Rsyslog settings did not apply as expected."
+        success_msg: "[{{ item.item }}] GB300 Rsyslog settings successfully enforced."
+      loop: "{{ rsyslog_get_after.results }}"

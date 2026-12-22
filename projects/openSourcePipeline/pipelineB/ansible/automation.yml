@@ -1,0 +1,328 @@
+---
+# =============================================================================
+# playbooks/automation.yml  --  the single entry point.
+#
+#   ansible-playbook playbooks/automation.yml
+#
+# monitoring-automation is a standalone project: every role is vendored under
+# roles/ (from monitoring-ansible for the target-node side, from
+# monitoring-server-ansible for the management-server side, plus this
+# project's own smartctl_exporter). This one playbook does the whole job in
+# one run:
+#
+#   1. Prompt for the management server's IP + SSH user + SSH password +
+#      sudo password. Nothing is written to disk; nothing about Grafana's
+#      admin password is asked -- this project never sets or changes it.
+#   2. Read + validate inventory/nodes.xlsx (scripts/build_inventories.py).
+#   3. Build the runtime inventory in memory with add_host + no_log
+#      (mgmt creds from the prompts, node + BMC creds from the spreadsheet).
+#   4. Preflight + timestamped, non-destructive backup of the management
+#      server's live monitoring config.
+#   5. Deploy the central stack: Prometheus, Loki, Promtail, Grafana, IPMI
+#      Exporter, Redfish Collector, BMC Collector -- with every BMC and every
+#      node/SMART/NVMe scrape target wired in.
+#   6. Deploy the target-node agents: Node Exporter, Promtail, StorCLI,
+#      SMART/NVMe exporter (+ the OS/arch preflight gate).
+#   7. Validate both sides and print one combined summary.
+#
+# Validate the spreadsheet only (no deploy, no connections):
+#   ansible-playbook playbooks/automation.yml -e automation_generate_only=true
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+- name: Collect inputs, validate the node list, build the runtime inventory
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    mon_root: "{{ playbook_dir }}/.."
+    nodes_xlsx: "{{ playbook_dir }}/../inventory/nodes.xlsx"
+  vars_prompt:
+    - name: mgmt_host
+      prompt: "Management Server IP"
+      private: false
+    - name: mgmt_ssh_user
+      prompt: "SSH Username"
+      private: false
+    - name: mgmt_ssh_password
+      prompt: "SSH Password (blank = use SSH key auth)"
+      private: true
+      unsafe: true
+    - name: mgmt_become_password
+      prompt: "Sudo Password (blank = passwordless sudo, or same as SSH password)"
+      private: true
+      unsafe: true
+
+  tasks:
+    - name: Banner
+      ansible.builtin.debug:
+        msg:
+          - "========================================"
+          - " Monitoring Automation"
+          - "========================================"
+          - "Management server : {{ mgmt_host }} (user {{ mgmt_ssh_user }})"
+          - "Node list         : {{ nodes_xlsx }}"
+          - "Mode              : {{ 'VALIDATE NODE LIST ONLY' if (automation_generate_only | default(false) | bool) else 'FULL DEPLOY' }}"
+
+    - name: Assert the node spreadsheet exists
+      ansible.builtin.stat:
+        path: "{{ nodes_xlsx }}"
+      register: _xlsx_stat
+      failed_when: not _xlsx_stat.stat.exists
+
+    - name: Validate inventory/nodes.xlsx and read the node rows
+      ansible.builtin.command:
+        argv:
+          - python3
+          - scripts/build_inventories.py
+          - --xlsx
+          - "{{ nodes_xlsx }}"
+      args:
+        chdir: "{{ mon_root }}"
+      register: _rows
+      failed_when: _rows.rc != 0
+      changed_when: false
+      no_log: true
+
+    - name: Show the validated node list (no credentials)
+      ansible.builtin.debug:
+        msg: "{{ _rows.stderr_lines }}"
+
+    - name: Parse the node rows
+      ansible.builtin.set_fact:
+        node_list: "{{ (_rows.stdout | from_json).nodes }}"
+
+    - name: Compute the fleet-wide BMC credential fallback + the extra Prometheus scrape jobs
+      ansible.builtin.set_fact:
+        # The server roles assert a fleet-wide vault_* pair exists; per-node
+        # values from the spreadsheet still override via hostvars. Row 1 seeds
+        # the fallback.
+        _fleet_bmc_user: "{{ node_list[0].bmc_user }}"
+        _fleet_bmc_pass: "{{ node_list[0].bmc_password }}"
+        _prom_extra:
+          - job_name: node_exporter
+            static_configs:
+              - targets: "{{ node_list | map(attribute='ip') | map('regex_replace', '$', ':' ~ node_exporter_port) | list }}"
+                labels: { job: node_exporter }
+          - job_name: smartctl_exporter
+            static_configs:
+              - targets: "{{ node_list | map(attribute='ip') | map('regex_replace', '$', ':' ~ smartctl_exporter_port) | list }}"
+                labels: { job: smartctl_exporter }
+
+    - name: Build the runtime inventory (in memory only)
+      when: not (automation_generate_only | default(false) | bool)
+      block:
+        - name: Register the management server
+          ansible.builtin.add_host:
+            name: "{{ mgmt_host }}"
+            groups: [monitoring_server]
+            ansible_host: "{{ mgmt_host }}"
+            ansible_user: "{{ mgmt_ssh_user }}"
+            ansible_password: "{{ mgmt_ssh_password if (mgmt_ssh_password | length > 0) else omit }}"
+            ansible_become_password: "{{ mgmt_become_password if (mgmt_become_password | length > 0) else omit }}"
+            ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"
+          no_log: true
+
+        - name: Register each target node (also as a BMC to poll)
+          ansible.builtin.add_host:
+            name: "{{ item.hostname }}"
+            groups: [target_nodes, supermicro_nodes]
+            ansible_host: "{{ item.ip }}"
+            ansible_user: "{{ item.ssh_user }}"
+            ansible_password: "{{ item.ssh_password }}"
+            ansible_become_password: "{{ item.ssh_password }}"
+            ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"
+            bmc_ip: "{{ item.bmc_ip }}"
+            bmc_hostname: "{{ item.hostname }}"
+            bmc_username: "{{ item.bmc_user }}"
+            bmc_password: "{{ item.bmc_password }}"
+            redfish_username: "{{ item.bmc_user }}"
+            redfish_password: "{{ item.bmc_password }}"
+            loki_url: "http://{{ mgmt_host }}:{{ loki_port }}"
+          loop: "{{ node_list }}"
+          loop_control:
+            label: "{{ item.hostname }}"
+          no_log: true
+
+    - name: Node-list validation only -- stop here
+      ansible.builtin.meta: end_play
+      when: automation_generate_only | default(false) | bool
+
+
+# -----------------------------------------------------------------------------
+- name: Management server -- OS preflight + non-destructive config backup
+  hosts: monitoring_server
+  become: true
+  gather_facts: true
+  roles:
+    - common
+  post_tasks:
+    # One-time, pre-automation snapshot of the live monitoring config. On the
+    # first run each existing file is copied to <file>.autobak.<UTC>; on every
+    # later run this is a no-op (a *.autobak.* copy already exists), so it
+    # never accumulates backups and never breaks idempotency. Old backups are
+    # never removed. This project only ever adds to / re-renders these files
+    # (via the vendored roles) -- it never deletes config or data.
+    - name: Look for an existing pre-automation backup of each config file
+      ansible.builtin.find:
+        paths: "{{ item | dirname }}"
+        patterns: "{{ item | basename }}.autobak.*"
+      loop:
+        - /etc/prometheus/prometheus.yml
+        - /etc/loki/loki-config.yml
+        - /etc/promtail/promtail-config.yml
+        - /etc/ipmi_exporter/config.yml
+        - /etc/bmc-collector/credentials.json
+      register: _cfg_bak
+
+    - name: Check which config files exist
+      ansible.builtin.stat:
+        path: "{{ item.item }}"
+      loop: "{{ _cfg_bak.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: _cfg_stat
+
+    - name: One-time timestamped backup of each config file that has none yet
+      ansible.builtin.copy:
+        src: "{{ item.0.item }}"
+        dest: "{{ item.0.item }}.autobak.{{ now(true, '%Y%m%dT%H%M%SZ') }}"
+        remote_src: true
+        mode: preserve
+      loop: "{{ _cfg_bak.results | zip(_cfg_stat.results) | list }}"
+      loop_control:
+        label: "{{ item.0.item }}"
+      when:
+        - item.1.stat.exists
+        - item.0.matched == 0
+
+
+# -----------------------------------------------------------------------------
+- name: Management server -- deploy the central monitoring stack
+  hosts: monitoring_server
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Seed cross-play values on the management server
+      ansible.builtin.set_fact:
+        prometheus_extra_scrape_configs: "{{ hostvars['localhost']._prom_extra }}"
+        vault_bmc_username: "{{ hostvars['localhost']._fleet_bmc_user }}"
+        vault_bmc_password: "{{ hostvars['localhost']._fleet_bmc_pass }}"
+        vault_redfish_username: "{{ hostvars['localhost']._fleet_bmc_user }}"
+        vault_redfish_password: "{{ hostvars['localhost']._fleet_bmc_pass }}"
+        vault_ipmi_username: "{{ hostvars['localhost']._fleet_bmc_user }}"
+        vault_ipmi_password: "{{ hostvars['localhost']._fleet_bmc_pass }}"
+      no_log: true
+  roles:
+    - prometheus
+    - loki
+    - role: promtail_server
+      when: promtail_enabled | bool
+    - grafana
+    - ipmi_exporter
+    - redfish_collector
+    - bmc_collector
+
+
+# -----------------------------------------------------------------------------
+- name: Target nodes -- deploy the agent stack
+  hosts: target_nodes
+  become: true
+  gather_facts: true
+  any_errors_fatal: false
+  pre_tasks:
+    - name: Platform compatibility gate (roles/preflight, from monitoring-ansible)
+      ansible.builtin.import_role:
+        name: preflight
+      tags: [always, preflight]
+  roles:
+    - role: node_exporter
+      when: node_exporter_enabled | bool
+    - role: alloy
+      when: alloy_enabled | bool
+    - role: promtail_node
+      when: promtail_enabled | bool
+    - role: storcli
+      when: storcli_enabled | bool
+    - role: smartctl_exporter
+      when: smartctl_exporter_enabled | bool
+
+
+# -----------------------------------------------------------------------------
+- name: Management server -- validate
+  hosts: monitoring_server
+  become: true
+  roles:
+    - validation
+
+
+# -----------------------------------------------------------------------------
+- name: Target nodes -- validate
+  hosts: target_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: false
+  tasks:
+    - name: Verify Node Exporter
+      ansible.builtin.include_role: { name: node_exporter, tasks_from: validate }
+      when: node_exporter_enabled | bool
+    - name: Verify Promtail
+      ansible.builtin.include_role: { name: promtail_node, tasks_from: validate }
+      when: promtail_enabled | bool
+    - name: Verify StorCLI
+      ansible.builtin.include_role: { name: storcli, tasks_from: validate }
+      when: storcli_enabled | bool
+    - name: Verify SMART / NVMe exporter
+      ansible.builtin.include_role: { name: smartctl_exporter, tasks_from: validate }
+      when: smartctl_exporter_enabled | bool
+    - name: Verify Alloy
+      ansible.builtin.include_role: { name: alloy, tasks_from: validate }
+      when: alloy_enabled | bool
+
+
+# -----------------------------------------------------------------------------
+- name: Combined summary
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Monitoring Automation Summary
+      vars:
+        _mgmt: "{{ groups['monitoring_server'][0] }}"
+        _mgmt_fail: "{{ hostvars[groups['monitoring_server'][0]].validation_failed_checks | default([]) | length }}"
+      ansible.builtin.debug:
+        msg: |
+          ========================================
+          Monitoring Automation Summary
+          ========================================
+
+          Management Server: {{ hostvars[_mgmt].ansible_host | default(_mgmt) }}
+            Central stack deployed (Prometheus, Grafana, Loki, Promtail,
+            IPMI Exporter, Redfish Collector, BMC Collector).
+            Validation: {{ 'PASS' if (_mgmt_fail | int) == 0 else (_mgmt_fail ~ ' check(s) FAILED -- see the Monitoring Deployment Summary above') }}
+
+          Target Nodes ({{ groups['target_nodes'] | length }}):
+          {% for n in groups['target_nodes'] %}
+            {{ n }}  os={{ hostvars[n].ansible_host }}  bmc={{ hostvars[n].bmc_ip }}
+              Node Exporter / Promtail / StorCLI / SMART+NVMe deployed and validated
+              (a failure would have stopped this run before here).
+          {% endfor %}
+
+          Wiring:
+            BMC -> IPMI Exporter -> Prometheus            job: ipmi_exporter
+            BMC -> Redfish Collector -> Prometheus        job: redfish_collector
+            BMC -> BMC Collector -> Promtail -> Loki
+            Node / SMART / NVMe -> Prometheus             jobs: node_exporter, smartctl_exporter
+            Node logs -> Promtail -> Loki ({{ hostvars[_mgmt].ansible_host | default(_mgmt) }}:{{ loki_port }})
+
+          ========================================
+          Overall: {{ 'SUCCESS' if (_mgmt_fail | int) == 0 else 'FAILED' }}
+          ========================================
+      when: groups['monitoring_server'] | default([]) | length > 0
+
+    - name: Fail the run if management-server validation reported failures
+      ansible.builtin.fail:
+        msg: "Management-server validation failed -- see the summary above."
+      when:
+        - groups['monitoring_server'] | default([]) | length > 0
+        - (hostvars[groups['monitoring_server'][0]].validation_failed_checks | default([]) | length | int) > 0

@@ -1,0 +1,149 @@
+<!DOCTYPE HTML>
+
+<html>
+	<head>
+		<title>Open-Source Monitoring Pipeline | Sergio Gutierrez</title>
+		<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="stylesheet" href="assets/css/main.css?v=20261222b" />
+		<noscript><link rel="stylesheet" href="assets/css/noscript.css" /></noscript>
+	</head>
+	<body class="is-preload">
+		<!-- Wrapper -->
+			<div id="wrapper">
+
+				<!-- Header -->
+					<header id="header">
+						<div class="inner">
+
+							<!-- Nav -->
+								<nav>
+									<ul>
+										<li><a href="#menu">Menu</a></li>
+									</ul>
+								</nav>
+
+						</div>
+					</header>
+
+				<!-- Menu -->
+					<nav id="menu">
+						<h2>Menu</h2>
+						<ul>
+							<li><a href="index.html">Home</a></li>
+							<li><a href="generic.html">Work Experience &amp; Education</a></li>
+						</ul>
+					</nav>
+
+				<!-- Main -->
+					<div id="main">
+						<div class="inner">
+							<h1>Open-Source Monitoring Pipeline &mdash; Fusing BMC and OS Telemetry</h1>
+							<p>The continuation of my <a href="bmcMonitoringOne.html" style="color: aquamarine;">Baremetal BMC Event Collection &amp; Monitoring</a> project. Between July and September 2026 I took the three-blade proof of concept to real Supermicro platforms (X11 and X12 blades, H12, and GB300 GPU trays) and grew it into two complementary open-source pipelines: <strong>Pipeline A</strong>, which watches hardware through the BMC, and <strong>Pipeline B</strong>, which watches the running operating system. Both run on one monitoring node and feed ServiceNow incidents that arrive with the supporting evidence already attached. The Ansible side of the project, including how it scales to thousands of nodes, has its own page: <a href="ansibleScale.html" style="color: aquamarine;">Ansible at Scale</a>.</p>
+							<p>The code is on GitHub here:<br><a href="https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/openSourcePipeline" style="color: aquamarine; word-break: break-all;">https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/openSourcePipeline</a></p>
+							<br>
+
+							<h2>Why two pipelines?</h2>
+							<p><strong>BMC monitoring (Pipeline A)</strong> works when the operating system is down or hung, needs no agent on the server, survives OS reinstalls, reports power and hardware health before the OS even boots, and doesn't require customers to grant OS access. <strong>OS monitoring (Pipeline B)</strong> sees what the BMC can't: process and service failures, second-by-second CPU, memory, disk and network metrics, disk health from inside the OS, and application logs that explain what the server was doing when the hardware event happened. Together they cover each other's blind spots.</p>
+							<img src="images/osWhyTable.png" style="width:100%" class="center" alt="Comparison of BMC push, BMC polling, OS push and OS polling in Pipeline A and Pipeline B">
+							<br>
+
+							<h2>Pipeline A &mdash; BMC-based</h2>
+							<p>Ansible configures every BMC to push syslog to the monitoring node and to answer SNMP polls; Python enriches and classifies the events and files tickets through the adapter, while SNMP exporter metrics flow into Prometheus and Grafana.</p>
+							<img src="images/osPipelineA.png" style="width:100%" class="center" alt="Pipeline A diagram">
+							<br>
+							<p>The phases in detail: provisioning the targets from a spreadsheet with Ansible and Redfish, collecting pushed events through rsyslog into enriched JSON, polling every BMC for reachability, and turning ticket-worthy events into ServiceNow incidents.</p>
+							<img src="images/osPhase1.png" style="width:100%" class="center" alt="Phase 1: configuring target nodes">
+							<br>
+							<img src="images/osPhase2A.png" style="width:100%" class="center" alt="Phase 2A: health event log collection through pushing">
+							<br>
+							<img src="images/osPhase2B.png" style="width:100%" class="center" alt="Phase 2B: BMC polling">
+							<br>
+							<img src="images/osPhase3.png" style="width:100%" class="center" alt="Phase 3: creating tickets">
+							<br>
+							<p>Moving from one blade generation to several meant the pipeline had to become generation-aware: X11, X12 and GB300 BMCs expose syslog settings at different Redfish paths with different field names (GB300 even has two managers and accepts only TCP), so each generation got its own playbook and its own error-injection script for testing. Details are on the <a href="ansibleScale.html" style="color: aquamarine;">Ansible at Scale</a> page.</p>
+							<br>
+
+							<h2>Pipeline B &mdash; OS-based</h2>
+							<p>Ansible installs three lightweight agents on each target: Node Exporter (OS metrics), smartctl_exporter (SMART/NVMe disk health), and Promtail (log shipping). Prometheus scrapes the metrics, Loki stores the logs, and Grafana with Alertmanager turns them into dashboards and alerts. An IPMI exporter and a custom Redfish/IPMI collector add BMC data to the same stack.</p>
+							<img src="images/osPipelineB.png" style="width:100%" class="center" alt="Pipeline B diagram">
+							<br>
+							<p>The lab setup: three target nodes provisioned from the monitoring node, with Prometheus scrape targets and Loki configured centrally:</p>
+							<img src="images/osLabTopology.png" style="width:100%" class="center" alt="Lab topology: monitoring node and three target nodes">
+							<br>
+							<p>A Grafana dashboard built on Node Exporter data:</p>
+							<img src="images/osGrafana.png" style="width:100%" class="center" alt="Grafana dashboard with Node Exporter metrics">
+							<br>
+
+							<h2>Both pipelines fused</h2>
+							<p>Pipeline AB runs everything on one monitoring node: BMC push and poll from Pipeline A, OS push and poll from Pipeline B, and one ticketing path.</p>
+							<img src="images/osFused.png" style="width:100%" class="center" alt="Fused Pipeline AB diagram">
+							<br>
+							<p>The full target architecture, from the customer's managed servers to a central monitoring platform with alerting, ticketing and Ansible-driven deployment:</p>
+							<img src="images/osArchitecture.png" style="width:100%" class="center" alt="Full monitoring platform architecture">
+							<br>
+
+							<h2>Incidents that arrive with evidence</h2>
+							<p>In the first version, an incident told you <em>what</em> happened. In this version, the ticket worker also gathers the evidence a technician would otherwise collect by hand and attaches it to the incident through the ServiceNow Attachment API: the BMC syslog, the Redfish and IPMI event history from Loki, SMART/NVMe disk health, OS logs, and CPU/memory/disk/load metrics for the incident's time window. A custom ServiceNow view gives each type of evidence its own field.</p>
+							<img src="images/osAttachMap.png" style="width:100%" class="center" alt="Attachment field mapping in servicenow_adapter.py">
+							<br>
+							<p>Each evidence source is optional: if Loki or Prometheus has nothing for that window, the worker logs it and still creates the ticket.</p>
+							<img src="images/osEnrich.png" style="width:100%" class="center" alt="Loki enrichment step in ticket_worker.py">
+							<br>
+
+							<h2>Results in ServiceNow</h2>
+							<p>Incidents created automatically from injected hardware faults: critical voltage, fan and thermal events, each on its own ticket with the right priority:</p>
+							<img src="images/osSnowList.png" style="width:100%" class="center" alt="ServiceNow incident list with automatically created hardware incidents">
+							<br>
+							<p>An incident with its serial number, BMC IP, correlation details, and attached BMC syslog, Redfish log, smartctl output and polling metrics:</p>
+							<img src="images/osSnowIncident.png" style="width:100%" class="center" alt="ServiceNow incident with attached evidence files">
+							<br>
+							<p>A critical voltage incident with its attached syslog:</p>
+							<img src="images/osSnowVoltage.png" style="width:100%" class="center" alt="ServiceNow critical voltage incident">
+							<br>
+							<p>The custom hardware categories configured in ServiceNow for the pipeline:</p>
+							<img src="images/osSnowCategories.png" style="width:100%" class="center" alt="Custom incident category choices in ServiceNow">
+							<br>
+
+							<h2>What this project proves</h2>
+							<ul class="job">
+								<li>The BMC-based design from the proof of concept works on real, mixed hardware generations, including GB300 GPU trays.</li>
+								<li>BMC and OS telemetry can run side by side on one node with standard open-source tools: rsyslog, Prometheus, Loki, Grafana, Alertmanager and the Prometheus exporters.</li>
+								<li>Tickets can carry their own evidence, so a technician starts troubleshooting with logs, disk health and metrics already in hand.</li>
+								<li>Everything, from the monitoring node to every target agent, is deployed and validated with Ansible.</li>
+							</ul>
+							<p>Related: <a href="ansibleScale.html" style="color: aquamarine;">Ansible at Scale</a> &middot; <a href="bmcMonitoringOne.html" style="color: aquamarine;">Baremetal BMC Monitoring, Part 1</a> &middot; <a href="bmcMonitoringTwo.html" style="color: aquamarine;">Part 2</a></p>
+						</div>
+					</div>
+
+				<!-- Footer -->
+				<footer id="footer">
+					<div class="inner">
+						<section>
+						</section>
+						<section>
+							<h2>Follow</h2>
+							<ul class="icons">
+								<li><a href="https://www.linkedin.com/in/sergio-gutierrez-w/" class="icon brands style2 fa-linkedin"><span class="label">LinkedIn</span></a></li>
+								<li><a href="https://github.com/sergiogutierrez2" class="icon brands style2 fa-github"><span class="label">gitHub</span></a></li>
+							</ul>
+						</section>
+						<ul class="copyright">
+							<li>&copy; All rights reserved</li>
+						</ul>
+					</div>
+				</footer>
+
+			</div>
+
+		<!-- Scripts -->
+			<script src="assets/js/jquery.min.js"></script>
+			<script src="assets/js/browser.min.js"></script>
+			<script src="assets/js/breakpoints.min.js"></script>
+			<script src="assets/js/sliders.js"></script>
+			<script src="assets/js/util.js"></script>
+			<script src="assets/js/main.js"></script>
+
+	</body>
+</html>

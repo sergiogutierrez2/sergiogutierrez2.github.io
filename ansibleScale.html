@@ -1,0 +1,138 @@
+<!DOCTYPE HTML>
+
+<html>
+	<head>
+		<title>Ansible at Scale | Sergio Gutierrez</title>
+		<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="stylesheet" href="assets/css/main.css?v=20261222b" />
+		<noscript><link rel="stylesheet" href="assets/css/noscript.css" /></noscript>
+	</head>
+	<body class="is-preload">
+		<!-- Wrapper -->
+			<div id="wrapper">
+
+				<!-- Header -->
+					<header id="header">
+						<div class="inner">
+
+							<!-- Nav -->
+								<nav>
+									<ul>
+										<li><a href="#menu">Menu</a></li>
+									</ul>
+								</nav>
+
+						</div>
+					</header>
+
+				<!-- Menu -->
+					<nav id="menu">
+						<h2>Menu</h2>
+						<ul>
+							<li><a href="index.html">Home</a></li>
+							<li><a href="generic.html">Work Experience &amp; Education</a></li>
+						</ul>
+					</nav>
+
+				<!-- Main -->
+					<div id="main">
+						<div class="inner">
+							<h1>Ansible at Scale &mdash; Provisioning Monitoring for Thousands of Nodes</h1>
+							<p>The Ansible side of my <a href="osPipeline.html" style="color: aquamarine;">Open-Source Monitoring Pipeline</a> project: deploying the monitoring stack and its agents with Ansible, handling different BMC generations, and working out how the same playbooks behave when the fleet grows from three nodes to three thousand. The playbooks are on GitHub here:<br><a href="https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/openSourcePipeline" style="color: aquamarine; word-break: break-all;">https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/openSourcePipeline</a></p>
+							<br>
+
+							<h2>One spreadsheet as the source of truth</h2>
+							<p>Every node is a row in a provisioning spreadsheet with its OS and BMC addresses and credentials. Python turns it into the Ansible inventory, so adding servers means adding rows, not editing playbooks.</p>
+							<img src="images/anSpreadsheet.png" style="width:100%" class="center" alt="BaremetalProvisioning.xlsx with OS and BMC details">
+							<br>
+
+							<h2>Provisioning agents on every target</h2>
+							<p><em>provision_agents.yml</em> installs Node Exporter, smartctl_exporter, and Promtail on every target node. Every step checks first and only installs what's missing, so the playbook is safe to run again and again:</p>
+							<img src="images/anProvision.png" style="width:100%" class="center" alt="provision_agents.yml header">
+							<br>
+							<p>The run against the lab, with the numbered task list for each agent: Node Exporter (tasks 1&ndash;9), SMART exporter (10&ndash;17), Promtail (18&ndash;27), and opening the exporter ports (28):</p>
+							<img src="images/anNodeExporterRun.png" style="width:100%" class="center" alt="Node Exporter tasks and run output">
+							<br>
+							<img src="images/anSmartRun.png" style="width:100%" class="center" alt="SMART exporter tasks and run output">
+							<br>
+							<img src="images/anPromtailRun.png" style="width:100%" class="center" alt="Promtail tasks and run output">
+							<br>
+							<img src="images/anRecap.png" style="width:100%" class="center" alt="Firewall task and play recap with no failures">
+							<br>
+
+							<h2>One command for the whole stack</h2>
+							<p><em>automation.yml</em> is the single entry point: it prompts for the management server's credentials without writing them to disk, validates the node spreadsheet, builds the inventory in memory, backs up the server's live configuration, deploys the central stack (Prometheus, Loki, Grafana, IPMI exporter, Redfish and BMC collectors) and every target agent, then validates both sides and prints one summary.</p>
+							<img src="images/anAutomation.png" style="width:100%" class="center" alt="automation.yml header describing the seven steps">
+							<br>
+
+							<h2>Different BMC generations</h2>
+							<p>Configuring BMC syslog through Redfish isn't the same on every platform. X11 and X12 use different Redfish paths and field names, and GB300 GPU trays use an OpenBMC stack with two managers, a nested vendor-specific body, and TCP-only syslog. Instead of one playbook guessing, each generation has its own playbook, and the inventory groups hosts by generation:</p>
+							<img src="images/anGb300.png" style="width:100%" class="center" alt="configure_bmc_syslog_gb300.yml notes on GB300 differences">
+							<br>
+
+							<h2>Planning for 3,000 nodes</h2>
+							<p><strong>Forks.</strong> By default Ansible works on 5 hosts at a time. Raising the fork count lets the monitoring node configure many more in parallel:</p>
+							<img src="images/anForks.png" style="width:100%" class="center" alt="Ansible forks explanation">
+							<br>
+							<p><strong>Strategy.</strong> With the default <em>linear</em> strategy, every host finishes a task before any host starts the next, which is predictable and easy to troubleshoot, but one slow host holds back the whole wave:</p>
+							<img src="images/anLinear.png" style="width:100%" class="center" alt="Linear strategy with 1,000 hosts and 50 forks">
+							<br>
+							<p>With <em>host_pinned</em>, each host runs the whole play on its own and a new host takes its slot as soon as it finishes, so slow hosts don't hold back fast ones. It is the better fit for thousands of independent nodes, at the cost of less synchronized output:</p>
+							<img src="images/anHostPinned.png" style="width:100%" class="center" alt="host_pinned strategy with 1,000 hosts and 50 forks">
+							<br>
+							<img src="images/anHostPinnedPros.png" style="width:100%" class="center" alt="Pros and cons of host_pinned">
+							<br>
+							<p><strong>Network.</strong> Is the network the bottleneck? For configuring syslog and SNMP on 3,000 BMCs (six small Redfish exchanges per node on a 40 Gbps network), even 500 forks use only about 2% of the bandwidth and finish in well under a minute of transfer time:</p>
+							<img src="images/anNet1Assume.png" style="width:100%" class="center" alt="Assumptions for provisioning syslog and SNMP on 3,000 nodes">
+							<br>
+							<img src="images/anNet1Table.png" style="width:100%" class="center" alt="Waves, data and completion time by fork count for syslog and SNMP">
+							<br>
+							<p>Copying and installing Node Exporter (about 12 MB per node) on 3,000 nodes is a heavier job, but still under 2% of a 40 Gbps link at 500 forks; the time is dominated by each node's install steps rather than the network:</p>
+							<img src="images/anNet2Tasks.png" style="width:100%" class="center" alt="Node Exporter provisioning tasks">
+							<br>
+							<img src="images/anNet2Table.png" style="width:100%" class="center" alt="Waves, data and completion time by fork count for Node Exporter">
+							<br>
+
+							<h2>Takeaways</h2>
+							<ul class="job">
+								<li>Inventory-driven playbooks scale by adding rows, not by changing code.</li>
+								<li>Idempotent tasks make provisioning safe to re-run on a partially configured fleet.</li>
+								<li>Hardware differences belong in per-generation playbooks, not in conditionals buried in one playbook.</li>
+								<li>At fleet scale the limits are forks, strategy, and the controller's resources rather than the network, so those are the settings to tune.</li>
+							</ul>
+							<p>Related: <a href="osPipeline.html" style="color: aquamarine;">Open-Source Monitoring Pipeline</a> &middot; <a href="bmcMonitoringOne.html" style="color: aquamarine;">Baremetal BMC Monitoring, Part 1</a></p>
+						</div>
+					</div>
+
+				<!-- Footer -->
+				<footer id="footer">
+					<div class="inner">
+						<section>
+						</section>
+						<section>
+							<h2>Follow</h2>
+							<ul class="icons">
+								<li><a href="https://www.linkedin.com/in/sergio-gutierrez-w/" class="icon brands style2 fa-linkedin"><span class="label">LinkedIn</span></a></li>
+								<li><a href="https://github.com/sergiogutierrez2" class="icon brands style2 fa-github"><span class="label">gitHub</span></a></li>
+							</ul>
+						</section>
+						<ul class="copyright">
+							<li>&copy; All rights reserved</li>
+						</ul>
+					</div>
+				</footer>
+
+			</div>
+
+		<!-- Scripts -->
+			<script src="assets/js/jquery.min.js"></script>
+			<script src="assets/js/browser.min.js"></script>
+			<script src="assets/js/breakpoints.min.js"></script>
+			<script src="assets/js/sliders.js"></script>
+			<script src="assets/js/util.js"></script>
+			<script src="assets/js/main.js"></script>
+
+	</body>
+</html>
