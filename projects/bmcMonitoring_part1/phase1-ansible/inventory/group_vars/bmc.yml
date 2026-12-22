@@ -1,0 +1,13 @@
+# Syslog collector = Blade A OS IP
+ansible_connection: local
+syslog_server_ip: "172.31.51.37"
+syslog_server_port: 514
+
+# Redfish endpoints (Supermicro commonly exposes Managers/1/Syslog)
+redfish_syslog_uri: "/redfish/v1/Managers/1/Syslog"
+
+# TLS is usually self-signed on BMCs
+validate_certs: false
+
+# If a BMC is slow, bump this
+redfish_timeout: 20

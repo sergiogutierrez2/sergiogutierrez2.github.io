@@ -1,0 +1,244 @@
+---
+# ============================================================================
+# setup_monitoring_node.yml  (VERIFIED WORKING)
+# ============================================================================
+# Automates building a fresh Pipeline A MONITORING NODE — OS packages,
+# system config, MySQL, venv, and starting both services.
+#
+# Scope: monitoring node only. This does NOT provision any target node's
+# BMC to forward syslog — that's a separate, per-target-node step handled
+# by the existing baremetal-phase1/playbooks/configure_bmc_syslog.yml,
+# run via baremetal-phase1/syslogTargetNodes.sh. Not duplicated here.
+#
+# Run FROM INSIDE the unzipped pipelineA directory, as root:
+#   cd /root/pipelineA
+#   ansible-playbook setup_monitoring_node.yml
+#
+# You'll be prompted for a MySQL password for the bmc_worker user —
+# nothing is hardcoded.
+#
+# DNS fix is off by default (environment-specific). Set fix_dns: true
+# if apt/pip can't resolve hostnames on the box you're setting up.
+# ============================================================================
+
+- name: Bootstrap a Pipeline A monitoring node
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+
+  vars:
+    pipeline_dir: "{{ playbook_dir }}"
+    fix_dns: false
+    dns_servers:
+      - 8.8.8.8
+      - 1.1.1.1
+    dns_interfaces:
+      - enp1s0f0
+      - enp1s0f1
+    start_ticket_worker: true   # set false if you want to review DB_PASSWORD before it starts
+
+  vars_prompt:
+    - name: db_password
+      prompt: "Enter a password to set for the MySQL 'bmc_worker' user"
+      private: true
+
+  tasks:
+
+    # ------------------------------------------------------------------
+    # DNS fix (optional — only runs if fix_dns: true)
+    # ------------------------------------------------------------------
+    - name: Set DNS servers on each interface (only if fix_dns is true)
+      ansible.builtin.command: "resolvectl dns {{ item }} {{ dns_servers | join(' ') }}"
+      loop: "{{ dns_interfaces }}"
+      when: fix_dns
+      changed_when: true
+
+    - name: Restart systemd-resolved (only if fix_dns is true)
+      ansible.builtin.systemd:
+        name: systemd-resolved
+        state: restarted
+      when: fix_dns
+
+    # ------------------------------------------------------------------
+    # SECTION 1: OS package installs
+    # ------------------------------------------------------------------
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Install required packages
+      ansible.builtin.apt:
+        name:
+          - python3-pip
+          - python3-venv
+          - ansible
+          - tree
+          - mysql-server
+        state: present
+
+    - name: Check nothing is already bound to UDP 514
+      ansible.builtin.command: ss -ulnp
+      register: ss_before
+      changed_when: false
+
+    - name: Warn if UDP 514 is already in use by something other than rsyslog
+      ansible.builtin.debug:
+        msg: "WARNING: UDP 514 already has a listener — check before continuing."
+      when: "':514' in ss_before.stdout and 'rsyslogd' not in ss_before.stdout"
+
+    # ------------------------------------------------------------------
+    # SECTION 2: Deploy system-level files
+    # ------------------------------------------------------------------
+    - name: Copy rsyslog BMC listener config
+      ansible.builtin.copy:
+        src: "{{ pipeline_dir }}/system/10-bmc.conf"
+        dest: /etc/rsyslog.d/10-bmc.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart rsyslog
+
+    - name: Copy bmc-gateway systemd unit
+      ansible.builtin.copy:
+        src: "{{ pipeline_dir }}/system/bmc-gateway.service"
+        dest: /etc/systemd/system/bmc-gateway.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Copy ticket-worker systemd unit
+      ansible.builtin.copy:
+        src: "{{ pipeline_dir }}/system/ticket-worker.service"
+        dest: /etc/systemd/system/ticket-worker.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Copy bmc-ticket-worker env file (if not already present)
+      ansible.builtin.copy:
+        src: "{{ pipeline_dir }}/system/bmc-ticket-worker.env.example"
+        dest: /etc/bmc-ticket-worker.env
+        owner: root
+        group: root
+        mode: "0600"
+        force: false   # do not overwrite if it already exists and has been customized
+
+    - name: Set DB_PASSWORD in the env file
+      ansible.builtin.lineinfile:
+        path: /etc/bmc-ticket-worker.env
+        regexp: '^DB_PASSWORD='
+        line: 'DB_PASSWORD="{{ db_password }}"'
+
+    - name: Flush handlers now so rsyslog/systemd are ready before later checks
+      ansible.builtin.meta: flush_handlers
+
+    # ------------------------------------------------------------------
+    # SECTION 3: BMC gateway creds + log directory
+    # ------------------------------------------------------------------
+    - name: Ensure /etc/bmc-gateway exists
+      ansible.builtin.file:
+        path: /etc/bmc-gateway
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Copy BMC gateway creds.json
+      ansible.builtin.copy:
+        src: "{{ pipeline_dir }}/baremetal-phase4/creds.json"
+        dest: /etc/bmc-gateway/creds.json
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Ensure /var/log/bmc-events exists
+      ansible.builtin.file:
+        path: /var/log/bmc-events
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # ------------------------------------------------------------------
+    # SECTION 4: MySQL — schema + bmc_worker user
+    # ------------------------------------------------------------------
+    - name: Apply bmc_tickets schema
+      ansible.builtin.command: "mysql -u root"
+      args:
+        stdin: "{{ lookup('file', pipeline_dir + '/baremetal-phase4/schema.sql') }}"
+      changed_when: true
+
+    - name: Create/update bmc_worker MySQL user and grant privileges
+      ansible.builtin.command: >
+        mysql -u root -e
+        "CREATE USER IF NOT EXISTS 'bmc_worker'@'localhost' IDENTIFIED BY '{{ db_password }}';
+        ALTER USER 'bmc_worker'@'localhost' IDENTIFIED BY '{{ db_password }}';
+        GRANT ALL PRIVILEGES ON bmc_tickets.* TO 'bmc_worker'@'localhost';
+        FLUSH PRIVILEGES;"
+      changed_when: true
+      no_log: true   # avoid printing the password in playbook output
+
+    # ------------------------------------------------------------------
+    # SECTION 5: Python venv for ticket_worker.py
+    # ------------------------------------------------------------------
+    # bmc_gateway.py needs no third-party deps (stdlib + curl subprocess
+    # calls only), so it runs on system python3 — no venv for it.
+    - name: Create venv and install ticket_worker dependencies
+      ansible.builtin.pip:
+        name:
+          - requests
+          - mysql-connector-python
+        virtualenv: "{{ pipeline_dir }}/baremetal-phase4/venv"
+        virtualenv_command: python3 -m venv
+
+    # ------------------------------------------------------------------
+    # SECTION 6: Enable + start services
+    # ------------------------------------------------------------------
+    - name: Enable and start bmc-gateway.service
+      ansible.builtin.systemd:
+        name: bmc-gateway.service
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Enable ticket-worker.service
+      ansible.builtin.systemd:
+        name: ticket-worker.service
+        enabled: true
+        daemon_reload: true
+
+    - name: Start ticket-worker.service (only if start_ticket_worker is true)
+      ansible.builtin.systemd:
+        name: ticket-worker.service
+        state: started
+      when: start_ticket_worker
+
+    - name: Reminder if ticket-worker was not started automatically
+      ansible.builtin.debug:
+        msg: >
+          ticket-worker.service was enabled but NOT started. Set
+          start_ticket_worker: true (or run
+          `systemctl start ticket-worker.service` manually) once you've
+          confirmed DB_PASSWORD in /etc/bmc-ticket-worker.env is correct.
+      when: not start_ticket_worker
+
+    - name: Reminder that target node BMC provisioning is a separate step
+      ansible.builtin.debug:
+        msg: >
+          Monitoring node setup complete. This node will not receive any
+          real events until at least one target node's BMC has been
+          provisioned to forward syslog to it — run
+          baremetal-phase1/syslogTargetNodes.sh separately for that.
+
+  handlers:
+    - name: Restart rsyslog
+      ansible.builtin.systemd:
+        name: rsyslog
+        state: restarted
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

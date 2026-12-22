@@ -3930,3 +3930,5 @@ body.experience #main .divider img.logo.logo-wide { max-width: 460px; }
 .tiles article.style43 > .image:before { background-image: url("../../images/ticketCollectorTile.jpg"); background-size: cover; background-position: center; }
 /* B200 HGX Firmware Updater tile (Python Projects and SRSGP) */
 .tiles article.style44 > .image:before { background-image: url("../../images/b200Tile.jpg"); background-size: cover; background-position: center; }
+/* Baremetal BMC Monitoring Part 1 tile (SRSGP) */
+.tiles article.style45 > .image:before { background-image: url("../../images/bm1Tile.jpg"); background-size: cover; background-position: center; }

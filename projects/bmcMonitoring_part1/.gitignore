@@ -1,0 +1,5 @@
+# Generated / private files are not part of this repository
+creds.json
+hosts.ini
+*.xlsx
+venv/

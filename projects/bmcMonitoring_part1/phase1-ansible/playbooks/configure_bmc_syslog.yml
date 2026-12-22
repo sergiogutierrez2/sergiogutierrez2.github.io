@@ -1,0 +1,97 @@
+---
+- name: Configure BMC syslog forwarding via Redfish (Managers/1/Syslog)
+  hosts: bmc
+  gather_facts: false
+  connection: local
+
+  vars:
+    # These MUST match what your BMC exposes (note the spaces).
+    redfish_key_enable: "EnableSyslog"
+    redfish_key_server: "Syslog ServerIP"
+    redfish_key_port:   "Syslog PortNumber"
+
+    redfish_base_url: "https://{{ ansible_host }}"
+    redfish_syslog_url_full: "{{ redfish_base_url }}{{ redfish_syslog_uri }}"
+
+  tasks:
+    - name: Show target info (sanity)
+      debug:
+        msg:
+          - "Target BMC: {{ inventory_hostname }} ({{ ansible_host }})"
+          - "Will enforce {{ redfish_key_enable }}=true, {{ redfish_key_server }}={{ syslog_server_ip }}, {{ redfish_key_port }}={{ syslog_server_port }}"
+
+    - name: Read current Syslog config (GET)
+      uri:
+        url: "{{ redfish_syslog_url_full }}"
+        method: GET
+        user: "{{ bmc_user }}"
+        password: "{{ bmc_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ validate_certs | default(false) }}"
+        return_content: true
+        timeout: "{{ redfish_timeout | default(20) }}"
+        status_code: 200
+      register: syslog_get_before
+      delegate_to: localhost
+
+    - name: Print current settings (before)
+      debug:
+        msg:
+          - "Before {{ redfish_key_enable }}: {{ syslog_get_before.json[redfish_key_enable] | default('MISSING') }}"
+          - "Before {{ redfish_key_server }}: {{ syslog_get_before.json[redfish_key_server] | default('MISSING') }}"
+          - "Before {{ redfish_key_port }}:   {{ syslog_get_before.json[redfish_key_port]   | default('MISSING') }}"
+
+    - name: Build PATCH body with dynamic keys
+      set_fact:
+        syslog_patch_body: "{{ {
+          (redfish_key_enable): true,
+          (redfish_key_server): syslog_server_ip,
+          (redfish_key_port):   (syslog_server_port | int)
+        } }}"
+
+    - name: Enforce syslog settings (PATCH)
+      uri:
+        url: "{{ redfish_syslog_url_full }}"
+        method: PATCH
+        user: "{{ bmc_user }}"
+        password: "{{ bmc_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ validate_certs | default(false) }}"
+        body_format: json
+        body: "{{ syslog_patch_body }}"
+        timeout: "{{ redfish_timeout | default(20) }}"
+        status_code:
+          - 200
+          - 204
+      register: syslog_patch
+      delegate_to: localhost
+
+    - name: Read Syslog config again (GET)
+      uri:
+        url: "{{ redfish_syslog_url_full }}"
+        method: GET
+        user: "{{ bmc_user }}"
+        password: "{{ bmc_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ validate_certs | default(false) }}"
+        return_content: true
+        timeout: "{{ redfish_timeout | default(20) }}"
+        status_code: 200
+      register: syslog_get_after
+      delegate_to: localhost
+
+    - name: Print enforced settings (after)
+      debug:
+        msg:
+          - "After {{ redfish_key_enable }}: {{ syslog_get_after.json[redfish_key_enable] | default('MISSING') }}"
+          - "After {{ redfish_key_server }}: {{ syslog_get_after.json[redfish_key_server] | default('MISSING') }}"
+          - "After {{ redfish_key_port }}:   {{ syslog_get_after.json[redfish_key_port]   | default('MISSING') }}"
+
+    - name: Assert the config is correct
+      assert:
+        that:
+          - (syslog_get_after.json[redfish_key_enable] | default(false)) | bool == true
+          - (syslog_get_after.json[redfish_key_server] | default('')) == syslog_server_ip
+          - (syslog_get_after.json[redfish_key_port] | default(-1) | int) == (syslog_server_port | int)
+        fail_msg: "BMC syslog settings did not apply as expected."
+        success_msg: "BMC syslog settings successfully enforced."

@@ -1,0 +1,152 @@
+<!DOCTYPE HTML>
+
+<html>
+	<head>
+		<title>Baremetal BMC Event Collection &amp; Monitoring, Part 1 | Sergio Gutierrez</title>
+		<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="stylesheet" href="assets/css/main.css" />
+		<noscript><link rel="stylesheet" href="assets/css/noscript.css" /></noscript>
+	</head>
+	<body class="is-preload">
+		<!-- Wrapper -->
+			<div id="wrapper">
+
+				<!-- Header -->
+					<header id="header">
+						<div class="inner">
+
+							<!-- Nav -->
+								<nav>
+									<ul>
+										<li><a href="#menu">Menu</a></li>
+									</ul>
+								</nav>
+
+						</div>
+					</header>
+
+				<!-- Menu -->
+					<nav id="menu">
+						<h2>Menu</h2>
+						<ul>
+							<li><a href="index.html">Home</a></li>
+							<li><a href="generic.html">Work Experience &amp; Education</a></li>
+						</ul>
+					</nav>
+
+				<!-- Main -->
+					<div id="main">
+						<div class="inner">
+							<h1>Baremetal BMC Event Collection &amp; Monitoring &mdash; Part 1</h1>
+							<p>Out-of-band hardware monitoring for bare-metal servers that uses only their BMCs (Baseboard Management Controllers), with nothing installed on the servers' operating systems. Part 1 covers how hardware events and health data get from every BMC to one central monitoring node: syslog collection, a Python event gateway, Ansible-driven configuration, SNMP reachability checks, and Prometheus/Grafana dashboards. <a href="SRSGP.html" style="color: aquamarine;">Part 2</a> turns those events into automatically filed ServiceNow incidents.</p>
+							<p>I built this as a proof of concept in a three-blade lab and presented it internally. The lab was deliberately treated as a miniature of a 500+ node fleet: no single-host shortcuts, no hardcoded server names, and every step driven by an inventory, so scaling up means adding rows to the inventory and re-running the same playbooks. The scripts and configs are on GitHub here:<br><a href="https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part1" style="color: aquamarine;">https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/bmcMonitoring_part1</a></p>
+							<br>
+
+							<h2>Architecture</h2>
+							<p>The overall design, including the ticketing engine covered in Part 2:</p>
+							<img src="images/bm1Architecture.png" style="width:100%" class="center" alt="Architecture: BMCs send syslog and expose SNMP to a central monitoring node running rsyslog, the event gateway, Prometheus and Grafana, which feeds a ticketing engine and ServiceNow">
+							<br>
+							<p>The lab: three blades in one chassis. Blade A is the monitoring node; Blades B and C are the target nodes whose BMCs are monitored.</p>
+							<img src="images/bm1BladeStatus.png" style="width:100%" class="center" alt="Chassis blade status page showing the three blades used in the lab">
+							<br>
+
+							<h2>Push and pull</h2>
+							<p>There are two ways for a central node to learn about hardware problems. With <strong>push</strong>, each BMC sends an event the moment something happens (syslog, SNMP traps, or Redfish event subscriptions). With <strong>pull</strong>, the central node polls each BMC on a schedule (IPMI, Redfish, or SNMP). Push scales better and is near real-time, so it carries the events; pull is the safety net that catches a BMC that has gone silent. This project uses syslog for push and SNMP for pull.</p>
+							<br>
+
+							<h2>Phase 1 &mdash; Collecting BMC events</h2>
+							<p><strong>1. Receive syslog.</strong> rsyslog on the monitoring node listens on UDP 514 and writes every remote message to one file in a fixed, easy-to-parse format:</p>
+							<img src="images/bm1Rsyslog.png" style="width:100%" class="center" alt="10-bmc.conf rsyslog configuration">
+							<br>
+							<p><strong>2. Turn raw lines into structured events.</strong> <em>bmc_gateway.py</em> runs as a systemd service. It follows the raw log, splits each line into timestamp, IP address, hostname, severity, facility, and message, looks up the server's serial number once through Redfish (cached for six hours), and appends the event to a daily JSONL file in a folder named after the server's serial number and IP address.</p>
+							<img src="images/bm1Parse.png" style="width:100%" class="center" alt="parse_line function in bmc_gateway.py">
+							<br>
+							<img src="images/bm1Gateway.png" style="width:100%" class="center" alt="main loop of bmc_gateway.py">
+							<br>
+							<p>The gateway running as a service:</p>
+							<img src="images/bm1GatewayService.png" style="width:100%" class="center" alt="bmc-gateway systemd service status">
+							<br>
+							<p><strong>3. Generate real hardware events to test with.</strong> A test script uses <em>ipmitool</em> to move sensor thresholds (voltage, CPU temperature, fan speed) past their current readings and then restore them, which makes the BMC log genuine critical events:</p>
+							<img src="images/bm1SelErrors.png" style="width:100%" class="center" alt="SELerrors.sh changing and restoring sensor thresholds">
+							<br>
+							<p>The events as they appear in the target BMC's Health Event Log:</p>
+							<img src="images/bm1HealthLog.png" style="width:100%" class="center" alt="BMC Health Event Log with the generated events">
+							<br>
+							<p>The same events on the monitoring node, as structured JSON with the server's serial number attached:</p>
+							<img src="images/bm1Jsonl.png" style="width:100%" class="center" alt="JSONL events written by the gateway">
+							<br>
+
+							<h2>Phase 1 &mdash; Configuring 500 BMCs with Ansible</h2>
+							<p>Pointing one BMC at the syslog server through its web interface is easy; doing it for hundreds is not. The BMC credentials live in a provisioning spreadsheet, and a Python tool turns it into an Ansible inventory (refusing to run if it finds duplicate IP addresses):</p>
+							<img src="images/bm1Spreadsheet.png" style="width:60%" class="center" alt="BaremetalProvisioning.xlsx with hostname, IP, username and password columns">
+							<br>
+							<img src="images/bm1HostsIni.png" style="width:100%" class="center" alt="Generated Ansible inventory hosts.ini">
+							<br>
+							<p>The playbook reads each BMC's current syslog settings over Redfish, PATCHes them to point at the monitoring node, reads them back, and fails loudly if they didn't apply:</p>
+							<img src="images/bm1Playbook.png" style="width:100%" class="center" alt="configure_bmc_syslog.yml PATCH and assert tasks">
+							<br>
+							<p>The result on a target BMC:</p>
+							<img src="images/bm1BmcSyslog.png" style="width:60%" class="center" alt="BMC syslog settings enabled and pointing at the monitoring node">
+							<br>
+
+							<h2>Phase 2 &mdash; SNMP heartbeat</h2>
+							<p>A BMC that crashes or loses its network sends nothing, so push alone can't detect it. A lightweight SNMPv2c heartbeat polls every BMC's uptime every 10 seconds and reports it as ALIVE or UNREACHABLE:</p>
+							<img src="images/bm1Snmp.png" style="width:100%" class="center" alt="snmpHeartbeat.sh">
+							<br>
+							<p>Tested by cold-resetting both BMCs: they show as UNREACHABLE while rebooting and come back as ALIVE in under a minute.</p>
+							<img src="images/bm1Heartbeat.png" style="width:100%" class="center" alt="Heartbeat output during a BMC cold reset">
+							<br>
+
+							<h2>Phase 3 &mdash; Prometheus and Grafana</h2>
+							<p>The same SNMP data feeds a standard metrics stack. Prometheus, snmp_exporter, and Grafana run together in Docker Compose on the monitoring node:</p>
+							<img src="images/bm1Compose.png" style="width:100%" class="center" alt="docker-compose.yml and prometheus.yml">
+							<br>
+							<img src="images/bm1ComposeTree.png" style="width:60%" class="center" alt="Directory tree of the Docker Compose stack">
+							<br>
+							<p>A Grafana dashboard answering the first question an operator asks: is each BMC alive?</p>
+							<img src="images/bm1Grafana.png" style="width:100%" class="center" alt="Grafana BMC Reachability panel">
+							<br>
+
+							<h2>What Part 1 proves</h2>
+							<ul class="job">
+								<li>Real hardware faults on the target servers reach the monitoring node automatically, as structured JSON tagged with each server's serial number.</li>
+								<li>No agents are needed on the servers' operating systems; everything goes through the BMC.</li>
+								<li>BMC configuration is inventory-driven with Ansible, so the same playbook covers 2 servers or 500.</li>
+								<li>Silent failures are caught by polling, and reachability is visible on a dashboard.</li>
+							</ul>
+							<p>Next: <a href="SRSGP.html" style="color: aquamarine;">Part 2 &mdash; automated incident ticketing with ServiceNow</a>.</p>
+						</div>
+					</div>
+
+				<!-- Footer -->
+				<footer id="footer">
+					<div class="inner">
+						<section>
+						</section>
+						<section>
+							<h2>Follow</h2>
+							<ul class="icons">
+								<li><a href="https://www.linkedin.com/in/sergio-gutierrez-w/" class="icon brands style2 fa-linkedin"><span class="label">LinkedIn</span></a></li>
+								<li><a href="https://github.com/sergiogutierrez2" class="icon brands style2 fa-github"><span class="label">gitHub</span></a></li>
+							</ul>
+						</section>
+						<ul class="copyright">
+							<li>&copy; All rights reserved</li>
+						</ul>
+					</div>
+				</footer>
+
+			</div>
+
+		<!-- Scripts -->
+			<script src="assets/js/jquery.min.js"></script>
+			<script src="assets/js/browser.min.js"></script>
+			<script src="assets/js/breakpoints.min.js"></script>
+			<script src="assets/js/sliders.js"></script>
+			<script src="assets/js/util.js"></script>
+			<script src="assets/js/main.js"></script>
+
+	</body>
+</html>
