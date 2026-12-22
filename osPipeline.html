@@ -84,6 +84,11 @@
 							<img src="images/osArchitecture.png" style="width:100%" class="center" alt="Full monitoring platform architecture">
 							<br>
 
+							<h2>Mapping pipeline events to ServiceNow</h2>
+							<p>Every ticket starts in the adapter. <em>build_incident_body()</em> translates the pipeline's internal view of an event into ServiceNow's: the internal category becomes a ServiceNow category, the pipeline's P1&ndash;P4 priority is split into ServiceNow's separate impact and urgency values, the serial number and BMC IP go into custom fields, and a traceability note records the correlation key, host and severity so every incident can be traced back to the events that caused it.</p>
+							<img src="images/osIncidentBody.png" style="width:100%" class="center" alt="build_incident_body in servicenow_adapter.py">
+							<br>
+
 							<h2>Incidents that arrive with evidence</h2>
 							<p>In the first version, an incident told you <em>what</em> happened. In this version, the ticket worker also gathers the evidence a technician would otherwise collect by hand and attaches it to the incident through the ServiceNow Attachment API: the BMC syslog, the Redfish and IPMI event history from Loki, SMART/NVMe disk health, OS logs, and CPU/memory/disk/load metrics for the incident's time window. A custom ServiceNow view gives each type of evidence its own field.</p>
 							<img src="images/osAttachMap.png" style="width:100%" class="center" alt="Attachment field mapping in servicenow_adapter.py">
