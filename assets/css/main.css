@@ -3925,3 +3925,6 @@ body.experience #main .divider img.logo.logo-wide { max-width: 460px; }
 @media screen and (max-width: 736px) {
 	body.experience #main .divider img.logo.logo-wide { max-width: 70%; }
 }
+
+/* Python Projects: Ticket Closure Data Collector tile */
+.tiles article.style43 > .image:before { background-image: url("../../images/ticketCollectorTile.jpg"); }
