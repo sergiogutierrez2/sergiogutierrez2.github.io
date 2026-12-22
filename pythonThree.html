@@ -1,0 +1,124 @@
+<!DOCTYPE HTML>
+
+<html>
+	<head>
+		<title>B200 HGX GPU Firmware Updater (Redfish) | Sergio Gutierrez</title>
+		<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="stylesheet" href="assets/css/main.css" />
+		<noscript><link rel="stylesheet" href="assets/css/noscript.css" /></noscript>
+	</head>
+	<body class="is-preload">
+		<!-- Wrapper -->
+			<div id="wrapper">
+
+				<!-- Header -->
+					<header id="header">
+						<div class="inner">
+
+							<!-- Nav -->
+								<nav>
+									<ul>
+										<li><a href="#menu">Menu</a></li>
+									</ul>
+								</nav>
+
+						</div>
+					</header>
+
+				<!-- Menu -->
+					<nav id="menu">
+						<h2>Menu</h2>
+						<ul>
+							<li><a href="index.html">Home</a></li>
+							<li><a href="generic.html">Work Experience &amp; Education</a></li>
+						</ul>
+					</nav>
+
+				<!-- Main -->
+					<div id="main">
+						<div class="inner">
+							<h1>B200 HGX GPU Firmware Updater (Redfish)</h1>
+							<p>A Python tool that updates the HGX firmware package on Supermicro B200 GPU servers (eight NVIDIA B200 SXM GPUs) out of band, through the BMC's Redfish API. Done by hand, this update means logging in to each server's BMC web interface, selecting the HGX firmware package, uploading it, watching a 10&ndash;15 minute update, and then AC-cycling the system. The script turns that into one validated, logged command that can be repeated across many servers. The script and its README are on GitHub here:<br><a href="https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/b200HgxFwUpdater_python" style="color: aquamarine;">https://github.com/sergiogutierrez2/sergiogutierrez2.github.io/tree/master/projects/b200HgxFwUpdater_python</a></p>
+							<p><em>Status: Redfish discovery was performed on a live B200 system, and the design follows a previously validated GB300 firmware updater. The live upload path is still pending validation on a dedicated test B200, so the script defaults to a read-only dry run.</em></p>
+							<br>
+
+							<h2>Workflow</h2>
+							<p>
+								1- Connect to the BMC over Redfish; the password is prompted securely if it isn't passed on the command line.<br>
+								2- Run pre-flight validation: system model, board model, exactly eight HGX GPU firmware entries that are updateable and healthy, and the expected firmware upload endpoint.<br>
+								3- Save a "before" snapshot of every HGX firmware version.<br>
+								4- Dry run (default): stop here. Nothing is uploaded and no power action is taken.<br>
+								5- With <em>--execute</em>: ask the operator to type <em>UPDATE-B200</em>, then upload the .fwpkg with a multipart POST to <em>/redfish/v1/UpdateService/upload</em>.<br>
+								6- Poll the returned Redfish task until it completes or fails.<br>
+								7- Send a Redfish <em>FullPowerCycle</em> and wait for ping and Redfish to come back.<br>
+								8- Re-validate the platform, save an "after" snapshot, and report which firmware versions changed.
+							</p>
+							<br>
+
+							<h2>Safety features</h2>
+							<ul class="job">
+								<li>Read-only dry run by default; a live update needs both <em>--execute</em> and a typed confirmation.</li>
+								<li>Refuses to flash unless it finds exactly eight HGX GPU firmware entries on a matching B200 system and board.</li>
+								<li>Refuses to flash if any GPU is not updateable or not healthy, or if the BMC advertises an unexpected upload endpoint.</li>
+								<li>Power-cycles only after the firmware task reports success; any error stops all further update and power actions.</li>
+								<li>Writes a log plus before and after firmware snapshots for every run.</li>
+							</ul>
+							<br>
+
+							<h2>Code highlights</h2>
+							<p>Header with the purpose, validation status, and safety defaults:</p>
+							<img src="images/b200Safety.png" style="width:100%" class="center" alt="Script header describing purpose and safety defaults">
+							<br>
+							<p>Platform checks, Redfish endpoints, and timeouts:</p>
+							<img src="images/b200Constants.png" style="width:100%" class="center" alt="Constants for expected platform, Redfish endpoints and timeouts">
+							<br>
+							<p>Pre-flight validation that refuses to flash unless everything matches:</p>
+							<img src="images/b200Validate.png" style="width:100%" class="center" alt="validate_b200 function checks">
+							<br>
+							<p>Multipart firmware upload to the Redfish UpdateService:</p>
+							<img src="images/b200Upload.png" style="width:100%" class="center" alt="upload_hgx_package function">
+							<br>
+							<p>Dry run by default, with a typed confirmation before any live update:</p>
+							<img src="images/b200Confirm.png" style="width:100%" class="center" alt="Dry run and confirmation logic in main">
+							<br>
+							<p>Command-line options:</p>
+							<img src="images/b200Help.png" style="width:100%" class="center" alt="Output of b200_hgx_fw_updater.py --help">
+							<br>
+
+							<h2>Why it matters</h2>
+							<p>GPU firmware updates on HGX systems are slow, must be done in the right version order, and end with a full power cycle, so a mistake can take a server out of service. Doing them by hand through each BMC's web interface doesn't scale across a rack or a fleet. This tool makes the update repeatable over Redfish while checking the platform before and after, keeping an audit trail of firmware versions, and defaulting to a safe, read-only mode.</p>
+						</div>
+					</div>
+
+				<!-- Footer -->
+				<footer id="footer">
+					<div class="inner">
+						<section>
+						</section>
+						<section>
+							<h2>Follow</h2>
+							<ul class="icons">
+								<li><a href="https://www.linkedin.com/in/sergio-gutierrez-w/" class="icon brands style2 fa-linkedin"><span class="label">LinkedIn</span></a></li>
+								<li><a href="https://github.com/sergiogutierrez2" class="icon brands style2 fa-github"><span class="label">gitHub</span></a></li>
+							</ul>
+						</section>
+						<ul class="copyright">
+							<li>&copy; All rights reserved</li>
+						</ul>
+					</div>
+				</footer>
+
+			</div>
+
+		<!-- Scripts -->
+			<script src="assets/js/jquery.min.js"></script>
+			<script src="assets/js/browser.min.js"></script>
+			<script src="assets/js/breakpoints.min.js"></script>
+			<script src="assets/js/sliders.js"></script>
+			<script src="assets/js/util.js"></script>
+			<script src="assets/js/main.js"></script>
+
+	</body>
+</html>
