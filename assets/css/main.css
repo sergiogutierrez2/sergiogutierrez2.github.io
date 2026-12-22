@@ -3935,6 +3935,6 @@ body.experience #main .divider img.logo.logo-wide { max-width: 460px; }
 /* Baremetal BMC Monitoring Part 2 tile (SRSGP) */
 .tiles article.style46 > .image:before { background-image: url("../../images/bm2Tile.jpg"); background-size: cover; background-position: center; }
 
-.tiles article.style47 > .image:before { background-image: url("../../images/osPipelineTile.jpg"); background-size: cover; background-position: center; }
+.tiles article.style47 > .image:before { background-image: url("../../images/osPipelineTileRed.jpg"); background-size: cover; background-position: center; }
 
-.tiles article.style48 > .image:before { background-image: url("../../images/ansibleScaleTile.jpg"); background-size: cover; background-position: center; }
+.tiles article.style48 > .image:before { background-image: url("../../images/ansibleScaleTileRed.jpg"); background-size: cover; background-position: center; }
