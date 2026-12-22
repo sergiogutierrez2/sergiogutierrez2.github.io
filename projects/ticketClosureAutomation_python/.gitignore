@@ -1,0 +1,4 @@
+# Source and output workbooks are not part of this repository
+*.xlsx
+~$*
+__pycache__/
